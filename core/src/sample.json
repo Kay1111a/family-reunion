@@ -1,0 +1,14 @@
+[
+ ["p01","Mateo","Santos","male",1902,1978,"Baguio, Benguet","Carpenter","Mateo built timber homes and kept a small orchard with Elena."],
+ ["p02","Elena","Santos","female",1906,1987,"La Trinidad, Benguet","Weaver","Elena passed her weaving patterns down to her children."],
+ ["p03","Tomás","Rivera","male",1905,1982,"Vigan, Ilocos Sur","Printer","Tomás ran a small print shop near the town plaza."],
+ ["p04","Rosa","Rivera","female",1909,1994,"Vigan, Ilocos Sur","Seamstress","Rosa kept a notebook of family dates and letters."],
+ ["p05","Andrés","Santos","male",1930,1998,"Baguio, Benguet","Schoolteacher","Andrés taught in Baguio for three decades. He and Lucía kept the photographs that brought these two family lines together."],
+ ["p06","Lucía","Rivera","female",1934,2012,"Vigan, Ilocos Sur","Librarian","Lucía moved to Baguio and continued collecting family letters."],
+ ["p07","Rafael","Rivera","male",1939,2006,"Vigan, Ilocos Sur","Bookbinder","Rafael learned the printing trade from his father."],
+ ["p08","Clara","Santos","female",1938,2015,"La Trinidad, Benguet","Gardener","Clara tended an orchard in La Trinidad."],
+ ["p09","Isabel","Santos","female",1960,null,"Baguio, Benguet","Architect","Isabel collected drawings and photographs of the old family home."],
+ ["p10","Daniel","Santos","male",1964,null,"Baguio, Benguet","Musician","Daniel grew up in Baguio with his sister Isabel."],
+ ["p11","Sofía","Rivera","female",1971,null,"Vigan, Ilocos Sur","Designer","Sofía preserves the designs from her family's print shop."],
+ ["p12","Luis","Rivera","male",1973,null,"Vigan, Ilocos Sur","Photographer","Luis documents family gatherings in photographs."]
+]

@@ -1,0 +1,24 @@
+"""Stage or remove the local-only browser verification route."""
+from pathlib import Path
+import shutil
+import sys
+root=Path(__file__).resolve().parents[1]
+dest=root/'dist'
+names=['qa.html','qa-run.js','qa-worker.js','qa-baseline.html','qa-frames.html','qa-frames.js','qa-app.html','qa-app.js','qa-forms.js','qa-api.js']
+if '--clean' in sys.argv:
+    for name in names:(dest/name).unlink(missing_ok=True)
+else:
+    for src,target in [('browser-checks.html','qa.html'),('browser-checks.js','qa-run.js')]:
+        shutil.copyfile(root/'tests'/src,dest/target)
+    worker=(dest/'worker.js').read_text().replace("'family-reunion-v1'","new URL(location.href).searchParams.get('store')").replace("'family-reunion-db'","'kinfolk-qa:'+new URL(location.href).searchParams.get('store')")
+    (dest/'qa-worker.js').write_text(worker)
+    # Isolate the application exercised in the iframe from the user's real tree.
+    api=(dest/'api.js').read_text().replace("new Worker('worker.js')", "new Worker('qa-worker.js?store='+encodeURIComponent(new URL(location.href).searchParams.get('store')))")
+    (dest/'qa-api.js').write_text(api)
+    for module in ['app','forms']:
+        source=(dest/(module+'.js')).read_text().replace("'./api.js'", "'./qa-api.js'").replace("'./forms.js'", "'./qa-forms.js'").replace("'family-reunion-preferences'", "'reunion-qa-prefs:'+new URL(location.href).searchParams.get('store')").replace("'family-reunion-updates'", "'reunion-qa-updates:'+new URL(location.href).searchParams.get('store')")
+        (dest/('qa-'+module+'.js')).write_text(source)
+    (dest/'qa-app.html').write_text((dest/'index.html').read_text().replace('src="app.js"', 'src="qa-app.js"'))
+
+    (dest/'qa-frames.html').write_text((root/'tests/browser-checks.html').read_text().replace('qa-run.js','qa-frames.js').replace('Family Reunion verification','Foreground frame benchmark'))
+    shutil.copyfile(root/'tests/frame-benchmark.js',dest/'qa-frames.js')

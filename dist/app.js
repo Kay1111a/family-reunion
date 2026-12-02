@@ -1,0 +1,977 @@
+import { call } from './api.js';
+import { icon, crest, brandMark } from './icons.js';
+import { esc } from './art.js';
+import { Tree } from './tree.js';
+import { fullName, lifespan, initials } from './layout.js';
+import {
+  personForm,
+  chooseSiblings,
+  groupForm,
+  manageMembers,
+  confirmForm,
+  sampleForm,
+  importForm
+} from './forms.js';
+import { exportWorkbook } from './workbook.js';
+const $ = (q) => document.querySelector(q),
+  $$ = (q) => Array.from(document.querySelectorAll(q));
+const tabs = [
+  ['reunion', 'sprig', 'Reunion'],
+  ['whole', 'network', 'Whole family'],
+  ['families', 'people', 'Families'],
+  ['search', 'search', 'Search']
+];
+const state = {
+  tab: 'reunion',
+  reunionBranch: null,
+  founders: [],
+  group: null,
+  lastGroup: null,
+  focus: null,
+  meta: { families: [], stats: {} },
+  data: null,
+  detail: null,
+  selected: null,
+  folds: new Map(),
+  epoch: 0,
+  detailEpoch: 0,
+  searchEpoch: 0,
+  query: '',
+  searchOffset: 0
+};
+const small = matchMedia('(max-width:1023px)'),
+  phone = matchMedia('(max-width:767px)');
+let toastTimer,
+  globalTick = 0;
+const currentGroup = () => state.meta.families.find((g) => g.id === state.group);
+const groupName = (g) =>
+  g?.mode === 'manual' || g?.name === 'Ungrouped' ? g.name : (g?.name || '') + ' family';
+const groupIndex = (id) =>
+  Math.max(
+    0,
+    state.meta.families.findIndex((g) => g.id === id)
+  );
+const plural = (n, s) => n + ' ' + s + (n === 1 ? '' : 's');
+const groupCount = (n) => n + ' ' + (n === 1 ? 'family' : 'families');
+const button = (action, label, key, cls = 'btn', extra = '') =>
+  '<button type="button" class="' +
+  cls +
+  '" data-action="' +
+  action +
+  '" ' +
+  extra +
+  '>' +
+  icon(key, 15) +
+  '<span>' +
+  esc(label) +
+  '</span></button>';
+const menu = (label, items, cls = 'btn') =>
+  '<details class="dropdown"><summary class="' +
+  cls +
+  '">' +
+  label +
+  '</summary><div class="pop">' +
+  items +
+  '</div></details>';
+const item = (action, label, key, extra = '') =>
+  '<button data-action="' + action + '" ' + extra + '>' + icon(key, 15) + esc(label) + '</button>';
+const emblem = (g) =>
+  g?.crest_image ? '<img src="' + esc(g.crest_image) + '" alt="">' : crest(groupIndex(g?.id));
+function avatar(p) {
+  return p.photo
+    ? '<img class="avatar" src="' + esc(p.photo) + '" alt="">'
+    : '<span class="avatar ' + esc(p.gender) + '">' + esc(initials(p)) + '</span>';
+}
+function toast(message) {
+  $('#toast').textContent = message;
+  $('#toast').classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('#toast').classList.remove('show'), 3600);
+}
+function readPrefs() {
+  try {
+    return JSON.parse(localStorage.getItem('family-reunion-preferences') || '{}');
+  } catch {
+    return {};
+  }
+}
+let prefs = readPrefs();
+function savePrefs() {
+  try {
+    localStorage.setItem('family-reunion-preferences', JSON.stringify(prefs));
+  } catch {}
+  if (window.KINFOLK_NATIVE) call('save_preferences', prefs).catch(fail);
+}
+function theme() {
+  document.documentElement.dataset.theme = prefs.theme || 'light';
+  const dark = prefs.theme === 'dark';
+  const b = $('.theme-button');
+  b.innerHTML = icon(dark ? 'sun' : 'moon', 16);
+  b.ariaLabel = 'Switch to ' + (dark ? 'light' : 'dark') + ' theme';
+  b.title = b.ariaLabel;
+}
+function chrome() {
+  $('#downloads').hidden =
+    !!window.KINFOLK_NATIVE ||
+    location.hostname === 'localhost' ||
+    location.hostname === '127.0.0.1';
+  $('#brand').innerHTML = brandMark + '<span>Family Reunion</span>';
+  $('.add-main').innerHTML = icon('plus', 17) + '<span>Add person</span>';
+  $('.new-family').innerHTML = icon('plus', 15) + 'New family group';
+  $('.side-close').innerHTML = icon('x', 15);
+  $('.directory-toggle').innerHTML = icon('menu', 19);
+  $('#map-label').innerHTML = icon('network', 16) + 'Lineage map';
+  $('#gesture-hint').innerHTML =
+    icon('hand', 13) +
+    (phone.matches ? 'Pinch to zoom · Drag to pan' : 'Drag to pan · Scroll to zoom');
+  orientation();
+  for (const [action, key] of [
+    ['minus', 'minus'],
+    ['plus', 'plus'],
+    ['fit', 'fit']
+  ])
+    $('[data-action=' + action + ']').innerHTML = icon(key, 15);
+  theme();
+}
+function orientation() {
+  $('#orientation').innerHTML =
+    icon('sprig', 14) + (state.tab === 'reunion' ? 'Starting siblings at top' : 'Roots at bottom');
+}
+const activeScope = () => (state.tab === 'reunion' ? state.reunionBranch : state.group);
+const tree = new Tree($('#tree'), $('#mini'), {
+  person: (id) => select(id, true).catch(fail),
+  family: (id) => {
+    if (state.tab === 'reunion') {
+      go('reunion', id).catch(fail);
+      return;
+    }
+    if (id === '__ungrouped') {
+      state.focus = id;
+      go('whole', null, true);
+    } else go('families', id);
+  },
+  fold: (id) => {
+    const f = folds();
+    if (f.has(id)) f.delete(id);
+    else f.add(id);
+    draw(false);
+  },
+  zoom: (p) => {
+    $('#zoom').textContent = p + '%';
+  }
+});
+Object.assign(tree.settings, prefs.display || {});
+function folds() {
+  const k =
+    state.tab === 'reunion'
+      ? 'reunion/' + (state.reunionBranch || '')
+      : state.tab === 'whole'
+        ? 'whole'
+        : state.group;
+  if (!state.folds.has(k)) state.folds.set(k, new Set());
+  return state.folds.get(k);
+}
+function nav() {
+  const html = tabs
+    .map(
+      ([key, ic, label]) =>
+        '<button class="tab ' +
+        (state.tab === key ? 'active' : '') +
+        '" data-tab="' +
+        key +
+        '" ' +
+        (state.tab === key ? 'aria-current="page"' : '') +
+        '>' +
+        icon(ic, 18) +
+        esc(label) +
+        '</button>'
+    )
+    .join('');
+  $('.top-tabs').innerHTML = html;
+  $('.bottom-tabs').innerHTML = html;
+  $('#directory .side-head h2').textContent =
+    state.tab === 'reunion' ? 'Sibling branches' : 'Family directory';
+  $('.new-family').hidden = state.tab === 'reunion';
+  if (state.tab === 'reunion') {
+    $('#groups').innerHTML =
+      '<button class="group-row all ' +
+      (state.reunionBranch ? '' : 'active') +
+      '" data-tab="reunion">' +
+      icon('network', 17) +
+      '<span>All siblings</span></button>' +
+      state.founders
+        .map(
+          (p, i) =>
+            '<button class="group-row ' +
+            (state.reunionBranch === p.id ? 'active' : '') +
+            '" data-founder="' +
+            esc(p.id) +
+            '"><span class="group-crest ' +
+            (i % 2 ? 'second' : '') +
+            '">' +
+            crest(i) +
+            '</span><span><span class="group-name">' +
+            esc(fullName(p)) +
+            '</span><span class="group-count">' +
+            (p.born ? 'Born ' + esc(p.born) : 'Birth year unknown') +
+            '</span></span></button>'
+        )
+        .join('');
+  } else
+    $('#groups').innerHTML =
+      '<button class="group-row all ' +
+      (state.tab === 'whole' ? 'active' : '') +
+      '" data-tab="whole">' +
+      icon('network', 17) +
+      '<span>All families</span>' +
+      icon('right', 13) +
+      '</button>' +
+      state.meta.families
+        .map(
+          (g, i) =>
+            '<button class="group-row ' +
+            (state.tab === 'families' && state.group === g.id ? 'active' : '') +
+            '" data-family="' +
+            esc(g.id) +
+            '"><span class="group-crest ' +
+            (i % 2 ? 'second' : '') +
+            '">' +
+            emblem(g) +
+            '</span><span><span class="group-name">' +
+            esc(groupName(g)) +
+            '</span><span class="group-count">' +
+            plural(g.member_count, 'member') +
+            '</span></span></button>'
+        )
+        .join('');
+  $('#sample-button').hidden = !state.meta.stats.sample_count;
+}
+function head() {
+  orientation();
+  const reunion = state.tab === 'reunion',
+    founder = state.founders.find((p) => p.id === state.reunionBranch);
+  const g = currentGroup(),
+    family = state.tab === 'families' && g,
+    search = state.tab === 'search';
+  $('#title').textContent = reunion
+    ? founder
+      ? fullName(founder) + '’s branch'
+      : 'Family reunion'
+    : search
+      ? 'Search the archive'
+      : family
+        ? groupName(g)
+        : state.tab === 'families'
+          ? 'Families'
+          : 'Whole family';
+  $('.add-main').innerHTML =
+    icon('plus', 17) + '<span>' + (reunion ? 'Add relative' : 'Add person') + '</span>';
+  $('#family-kicker').hidden = !family && !reunion;
+  if (reunion) {
+    $('#family-kicker').className = 'family-kicker';
+    $('#family-kicker').innerHTML =
+      icon('sprig', 14) + (founder ? 'Sibling branch' : 'Brothers &amp; sisters');
+  }
+  if (family) {
+    $('#family-kicker').className = 'family-kicker';
+    $('#family-kicker').innerHTML =
+      '<span class="family-emblem">' +
+      emblem(g) +
+      '</span>' +
+      esc(g.mode === 'auto' ? 'Surname lineage' : 'Family group');
+  }
+  const stats = state.meta.stats;
+  const r = state.data?.stats || {
+    founders: founder ? 1 : state.founders.length,
+    descendants: 0,
+    generations: 0
+  };
+  const fields = reunion
+    ? [
+        [plural(r.founders, 'starting sibling'), 'people'],
+        [plural(r.descendants, 'descendant'), 'sprig'],
+        [plural(r.generations, 'generation'), 'generations']
+      ]
+    : family
+      ? [
+          [plural(g.member_count, 'member'), 'people'],
+          [plural(g.generation_count, 'generation'), 'generations']
+        ]
+      : [
+          [plural(stats.people ?? 0, 'person').replace(/persons$/, 'people'), 'people'],
+          [groupCount(stats.families ?? 0), 'shield'],
+          [plural(stats.generations ?? 0, 'generation'), 'generations']
+        ];
+  $('#stats').innerHTML = fields
+    .map(([name, k]) => '<span>' + icon(k, 13) + name + '</span>')
+    .join('');
+  $('#heading-actions').innerHTML = search
+    ? ''
+    : menu(
+        icon('download', 15) +
+          '<span>Export<span class="export-word"> tree</span></span>' +
+          icon('down', 12),
+        item('export-svg', 'SVG vector', 'vector') + item('export-png', 'PNG image', 'picture'),
+        'btn heading-export'
+      );
+  $('#map-panel').hidden = search;
+  $('#search-page').hidden = !search;
+  $('#family-tools').hidden = !family && !reunion;
+  $('#family-tools').className = 'family-tools';
+  if (reunion) {
+    $('#family-tools').innerHTML =
+      button('choose-siblings', 'Choose siblings', 'people') +
+      button('add-founder', 'Add starting sibling', 'plus') +
+      (founder
+        ? '<button class="soft-button" data-tab="reunion">' +
+          icon('network', 14) +
+          'All branches</button>'
+        : '') +
+      '<label class="reunion-partners"><input type="checkbox" data-partners ' +
+      (prefs.reunionPartners ? 'checked' : '') +
+      '>Show spouses</label>';
+  }
+  if (family) {
+    const linked = state.data?.linked_families || [];
+    $('#family-tools').innerHTML =
+      (g.description ? '<div class="family-desc wide">' + esc(g.description) + '</div>' : '') +
+      button('add', 'Add person', 'plus') +
+      button('import', 'Import Excel', 'upload') +
+      button('excel', 'Export Excel', 'sheet') +
+      '<div class="more-tools">' +
+      menu(
+        icon('more', 18) + '<span class="sr-only">Family actions</span>',
+        item('manage', 'Manage members', 'people') +
+          item('edit-family', 'Edit family group', 'edit') +
+          item('delete-family', 'Delete family group', 'trash'),
+        'soft-button'
+      ) +
+      '</div>' +
+      (linked.length
+        ? '<div class="linked-line"><span>Linked</span>' +
+          linked
+            .map(
+              (c) =>
+                '<button class="family-chip" data-family="' +
+                esc(c.id) +
+                '">' +
+                icon('link', 12) +
+                esc(c.name) +
+                '</button>'
+            )
+            .join('') +
+          '</div>'
+        : '');
+  }
+  if (!search) {
+    const controls = [
+      ['bands', 'Generation bands'],
+      ['canopies', 'Family canopies'],
+      ['photos', 'Portraits']
+    ]
+      .map(
+        ([k, v]) =>
+          '<label><input type="checkbox" data-setting="' +
+          k +
+          '" ' +
+          (tree.settings[k] ? 'checked' : '') +
+          '>' +
+          v +
+          '</label>'
+      )
+      .join('');
+    const focus =
+      state.data?.compact && state.tab === 'whole'
+        ? '<label class="focus-select">Expanded family<select aria-label="Expanded family">' +
+          [
+            ...state.meta.families,
+            ...(state.data.ungrouped?.n ? [{ id: '__ungrouped', name: 'Ungrouped' }] : [])
+          ]
+            .map(
+              (g) =>
+                '<option value="' +
+                esc(g.id) +
+                '" ' +
+                (g.id === state.data.focus_id ? 'selected' : '') +
+                '>' +
+                esc(g.name) +
+                '</option>'
+            )
+            .join('') +
+          '</select></label>'
+        : '';
+    $('#map-settings').innerHTML = menu(
+      icon('filter', 15) + 'Display' + icon('down', 12),
+      controls + focus,
+      ''
+    );
+  }
+}
+function draw(reset = true) {
+  if (!state.data || state.tab === 'search') return;
+  const g = state.tab === 'families' ? currentGroup() : null;
+  tree.load(
+    state.data,
+    {
+      family: g,
+      folds: folds(),
+      groupIndex: new Map(
+        (state.tab === 'reunion' ? state.founders : state.meta.families).map((g, i) => [g.id, i])
+      )
+    },
+    reset
+  );
+  tree.select(state.selected);
+  const empty = tree.scene.cards.length === 0 && tree.scene.summaries.length === 0;
+  const el = $('#tree-empty');
+  el.hidden = !empty;
+  if (empty && state.tab === 'reunion') {
+    el.innerHTML =
+      icon('sprig', 25) +
+      '<h3>Who starts your reunion tree?</h3><p>Add the first brother or sister, or choose siblings already in the archive.</p>' +
+      button('add-founder', 'Add starting sibling', 'plus', 'primary');
+    return;
+  }
+  if (empty) {
+    el.innerHTML =
+      icon('sprig', 25) +
+      '<h3>' +
+      (!g && state.tab === 'families' ? 'Create a family group' : 'This tree is empty') +
+      '</h3><p>' +
+      (g
+        ? 'Add a person or assign an existing member.'
+        : 'Start a family group or add your first person.') +
+      '</p>' +
+      button(
+        g || state.tab === 'whole' ? 'add' : 'new-family',
+        g || state.tab === 'whole' ? 'Add person' : 'New family group',
+        'plus',
+        'primary'
+      );
+  }
+}
+function showSide() {
+  closeDetail(false);
+  $('#directory').classList.add('open');
+  syncScrim();
+}
+function closeSide() {
+  $('#directory').classList.remove('open');
+  syncScrim();
+}
+function syncScrim() {
+  $('#scrim').hidden =
+    !small.matches ||
+    !($('#directory').classList.contains('open') || $('#inspector').classList.contains('open'));
+}
+function closeDetail(desktop = true) {
+  $('#inspector').classList.remove('open');
+  if (!small.matches && desktop) {
+    $('.workspace').classList.add('no-inspector');
+    $('#inspector').hidden = true;
+  }
+  syncScrim();
+}
+function renderDetails() {
+  const d = state.detail,
+    el = $('#inspector');
+  el.innerHTML =
+    '<div class="inspector-top">' +
+    icon('book', 15) +
+    'Person record<button class="icon-button" data-action="close-detail" aria-label="Close person record">' +
+    icon('x', 15) +
+    '</button></div>';
+  if (!d) {
+    el.innerHTML +=
+      '<div class="inspector-blank">' +
+      icon('book', 31) +
+      '<h2>Person record</h2><p>Select a person on the tree.</p></div>';
+    return;
+  }
+  const p = d.person,
+    home = d.memberships.find((g) => g.id === p.home_group) || d.memberships[0];
+  const img = p.photo
+    ? '<img src="' + esc(p.photo) + '" alt="Portrait of ' + esc(fullName(p)) + '">'
+    : '<div class="record-initials">' + esc(initials(p)) + '</div>';
+  const facts = [
+    ['calendar', 'Lifespan', (p.deceased ? '†  ' : '') + lifespan(p)],
+    ['location', 'Place', p.place],
+    ['work', 'Occupation', p.occupation]
+  ].filter((x) => x[2]);
+  el.innerHTML +=
+    '<div class="record-image">' +
+    img +
+    '</div><h2 class="record-name">' +
+    esc(fullName(p)) +
+    '</h2>' +
+    (home
+      ? '<button data-family="' +
+        esc(home.id) +
+        '" class="family-chip">' +
+        icon('shield', 12) +
+        esc(groupName(state.meta.families.find((g) => g.id === home.id) || home)) +
+        '</button>'
+      : '') +
+    '<dl class="facts">' +
+    facts
+      .map(
+        ([k, t, v]) =>
+          '<div class="fact">' +
+          icon(k, 15) +
+          '<div><dt>' +
+          t +
+          '</dt><dd>' +
+          esc(v) +
+          '</dd></div></div>'
+      )
+      .join('') +
+    '</dl>' +
+    '<div class="rel-title"><h3>Immediate family</h3><span>' +
+    d.relatives.length +
+    '</span></div>' +
+    (d.relatives.length
+      ? d.relatives
+          .map(
+            (r) =>
+              '<button class="relative" data-relative="' +
+              esc(r.id) +
+              '">' +
+              avatar(r) +
+              '<span><strong>' +
+              esc(fullName(r)) +
+              '</strong><small>' +
+              r.relation +
+              '</small></span>' +
+              icon('right', 13) +
+              '</button>'
+          )
+          .join('')
+      : '<p class="form-note">No relationships recorded.</p>') +
+    (p.bio
+      ? '<details class="biography"><summary>Biography</summary><p>' + esc(p.bio) + '</p></details>'
+      : '') +
+    button('edit-person', 'Edit person', 'edit', 'btn edit-record') +
+    (state.tab === 'reunion' && !state.data?.persons.find((x) => x.id === p.id)?.partner_only
+      ? button('add-child', 'Add child', 'plus', 'btn edit-record')
+      : '');
+}
+async function select(id, open = false) {
+  const ticket = ++state.detailEpoch;
+  const d = await call('get_person', { id });
+  if (ticket !== state.detailEpoch) return;
+  state.detail = d;
+  state.selected = id;
+  tree.select(id);
+  renderDetails();
+  if (open) {
+    const el = $('#inspector');
+    el.hidden = false;
+    $('.workspace').classList.remove('no-inspector');
+    if (small.matches) {
+      closeSide();
+      el.classList.add('open');
+      el.scrollTop = 0;
+      syncScrim();
+    }
+  }
+}
+async function metadata() {
+  [state.meta, state.founders] = await Promise.all([call('archive'), call('get_reunion_founders')]);
+}
+function route() {
+  const [tab, path] = location.hash.replace(/^#/, '').split('/');
+  return {
+    tab: tabs.some((t) => t[0] === tab) ? tab : 'reunion',
+    group: path ? decodeURIComponent(path) : null
+  };
+}
+function urlFor(tab, group) {
+  return (
+    '#' +
+    tab +
+    ((tab === 'families' || tab === 'reunion') && group ? '/' + encodeURIComponent(group) : '')
+  );
+}
+async function go(tab, group = null, force = false, settings = {}) {
+  const openingBranch = tab === 'reunion' && group && (!force || state.reunionBranch !== group);
+  const epoch = ++state.epoch;
+  closeSide();
+  if (small.matches) closeDetail(false);
+  state.tab = tab;
+  if (tab === 'families') {
+    const wanted = group || state.lastGroup;
+    state.group =
+      state.meta.families.find((g) => g.id === wanted)?.id || state.meta.families[0]?.id || null;
+    state.lastGroup = state.group;
+  } else state.group = null;
+  state.reunionBranch =
+    tab === 'reunion' && state.founders.some((p) => p.id === group) ? group : null;
+  const url = urlFor(tab, activeScope());
+  if (!settings.history && location.hash !== url) history.pushState(null, '', url);
+  if (settings.history && location.hash && location.hash !== url)
+    history.replaceState(null, '', url);
+  state.data = null;
+  nav();
+  head();
+  if (tab === 'search') {
+    await searchPage();
+    return;
+  }
+  const data =
+    tab === 'reunion'
+      ? await call('get_reunion_tree', {
+          founder_id: state.reunionBranch,
+          show_partners: !!prefs.reunionPartners
+        })
+      : tab === 'whole'
+        ? await call('get_whole_tree', { compact: true, focus_id: state.focus })
+        : state.group
+          ? await call('get_family_tree', { group_id: state.group })
+          : { persons: [], relationships: [], linked_families: [] };
+  if (epoch !== state.epoch) return;
+  state.data = data;
+  if (data.compact) state.focus = data.focus_id;
+  let picked = settings.pick || (openingBranch ? state.reunionBranch : state.selected);
+  if (!data.persons.some((p) => p.id === picked))
+    picked =
+      (tab === 'reunion' ? data.clusters[0]?.id : data.persons.find((p) => p.id === 'p05')?.id) ||
+      data.persons[0]?.id ||
+      null;
+  state.selected = picked;
+  head();
+  draw();
+  tree.resize();
+  if (picked) {
+    await select(picked, !!settings.open);
+    if (epoch !== state.epoch) return;
+    if (settings.center || (settings.first && phone.matches && tab !== 'reunion'))
+      tree.center(picked, true);
+  } else {
+    state.detail = null;
+    state.detailEpoch++;
+    renderDetails();
+  }
+}
+async function jump(id) {
+  const d = await call('get_person', { id });
+  const g = d.person.home_group || d.memberships[0]?.id;
+  if (g) {
+    state.folds.delete(g);
+    await go('families', g, true, { pick: id, open: true, center: true });
+  } else {
+    state.focus = '__ungrouped';
+    state.folds.delete('whole');
+    await go('whole', null, true, { pick: id, open: true, center: true });
+  }
+}
+async function refresh(pick, open = false) {
+  ++globalTick;
+  await metadata();
+  await go(state.tab, activeScope(), true, { pick, open, history: true });
+  signal();
+}
+const channel =
+  'BroadcastChannel' in window ? new BroadcastChannel('family-reunion-updates') : null;
+function signal() {
+  channel?.postMessage('changed');
+}
+if (channel)
+  channel.onmessage = async () => {
+    try {
+      await metadata();
+      await go(state.tab, activeScope(), true, { history: true });
+    } catch (e) {
+      fail(e);
+    }
+  };
+window.addEventListener('focus', async () => {
+  if (!state.meta.stats.revision || document.getElementById('modal').open) return;
+  const t = ++globalTick;
+  try {
+    const meta = await call('archive');
+    if (t === globalTick && meta.stats.revision !== state.meta.stats.revision) {
+      state.meta = meta;
+      state.founders = await call('get_reunion_founders');
+      await go(state.tab, activeScope(), true, { history: true });
+    }
+  } catch {}
+});
+async function searchPage() {
+  const page = $('#search-page');
+  page.innerHTML =
+    '<label class="search-input">' +
+    icon('search', 19) +
+    '<input type="search" id="query" autocomplete="off" placeholder="Name, year, place, or occupation" aria-label="Search all family members" value="' +
+    esc(state.query) +
+    '"></label><div class="results-count" id="results-count"></div><div id="results"></div><div id="more-results"></div>';
+  const input = $('#query');
+  input.oninput = () => {
+    state.query = input.value;
+    state.searchOffset = 0;
+    searchResults().catch(fail);
+  };
+  state.searchOffset = 0;
+  await searchResults();
+  if (!phone.matches) input.focus();
+}
+async function searchResults(append = false) {
+  const ticket = ++state.searchEpoch,
+    query = state.query;
+  const r = await call('search', { q: query, offset: state.searchOffset });
+  if (ticket !== state.searchEpoch || state.tab !== 'search') return;
+  $('#results-count').textContent = plural(r.total, query ? 'result' : 'person').replace(
+    /persons$/,
+    'people'
+  );
+  const html = r.persons
+    .map(
+      (p) =>
+        '<button class="result" data-jump="' +
+        esc(p.id) +
+        '">' +
+        avatar(p) +
+        '<span><strong>' +
+        esc(fullName(p)) +
+        '</strong><small>' +
+        esc((p.deceased ? '†  ' : '') + lifespan(p) + (p.place ? ' · ' + p.place : '')) +
+        '</small></span><span class="result-family">' +
+        esc(p.family || 'Ungrouped') +
+        '</span>' +
+        icon('right', 15) +
+        '</button>'
+    )
+    .join('');
+  if (append) $('#results').insertAdjacentHTML('beforeend', html);
+  else
+    $('#results').innerHTML =
+      html ||
+      '<div class="empty-search">' + icon('search', 25) + '<p>No matching people.</p></div>';
+  $('#more-results').innerHTML =
+    state.searchOffset + r.persons.length < r.total
+      ? button('more-results', 'More results', 'down', 'soft-button')
+      : '';
+}
+const actions = {
+  theme() {
+    prefs.theme = prefs.theme === 'dark' ? 'light' : 'dark';
+    savePrefs();
+    theme();
+  },
+  'choose-siblings'() {
+    chooseSiblings(state.founders, async () => {
+      await refresh();
+      toast('Starting siblings updated.');
+    });
+  },
+  'add-founder'() {
+    personForm(
+      null,
+      null,
+      async (id) => {
+        await metadata();
+        await go('reunion', null, true, { pick: id, open: true, center: true });
+        signal();
+        toast('Starting sibling added.');
+      },
+      { founder: true }
+    );
+  },
+  'add-child'() {
+    const parent = state.detail?.person;
+    if (!parent) return;
+    personForm(
+      null,
+      null,
+      async (id) => {
+        folds().clear();
+        await refresh(id, true);
+        tree.center(id, true);
+        toast('Child added.');
+      },
+      { parent }
+    );
+  },
+  'open-side': showSide,
+  'close-side': closeSide,
+  'close-detail': () => closeDetail(),
+  plus: () => tree.zoom(1.24),
+  minus: () => tree.zoom(1 / 1.24),
+  fit: () => tree.fit(),
+  add() {
+    if (state.tab === 'reunion') {
+      if (!state.founders.length) return actions['add-founder']();
+      if (
+        state.detail &&
+        !state.data?.persons.find((p) => p.id === state.detail.person.id)?.partner_only
+      )
+        return actions['add-child']();
+      return actions['add-founder']();
+    }
+    personForm(null, currentGroup(), async (id) => {
+      await refresh(id, true);
+      if (state.tab === 'search') await jump(id);
+      toast('Person added.');
+    });
+  },
+  'edit-person'() {
+    if (state.detail)
+      personForm(state.detail.person, null, async (id) => {
+        await refresh(id, true);
+        toast('Person updated.');
+      });
+  },
+  'new-family'() {
+    groupForm(null, async (id) => {
+      await metadata();
+      await go('families', id);
+      signal();
+      toast('Family group created.');
+    });
+  },
+  'edit-family'() {
+    groupForm(currentGroup(), async () => {
+      await refresh();
+      toast('Family group updated.');
+    });
+  },
+  'delete-family'() {
+    const g = currentGroup();
+    confirmForm(
+      'Delete family group',
+      'Delete ' +
+        g.name +
+        ' and its memberships? Its people and relationships stay in the whole tree.',
+      'Delete group',
+      async () => {
+        await call('delete_family', { id: g.id });
+        await metadata();
+        await go('whole');
+        signal();
+        toast('Family group deleted.');
+      }
+    );
+  },
+  manage() {
+    manageMembers(currentGroup(), state.data, async () => {
+      await refresh();
+      toast('Membership updated.');
+    });
+  },
+  import() {
+    importForm(currentGroup(), async (n) => {
+      await refresh();
+      toast(plural(n, 'record') + ' imported.');
+    });
+  },
+  async excel() {
+    await exportWorkbook(currentGroup(), state.data);
+    toast('Family workbook exported.');
+  },
+  async 'export-svg'() {
+    await tree.export('svg', $('#title').textContent);
+    toast('SVG tree exported.');
+  },
+  async 'export-png'() {
+    await tree.export('png', $('#title').textContent);
+    toast('PNG tree exported.');
+  },
+  async 'more-results'() {
+    state.searchOffset += 75;
+    await searchResults(true);
+  },
+  sample() {
+    sampleForm(state.meta.stats.sample_count, async () => {
+      await call('remove_sample');
+      state.selected = null;
+      state.detail = null;
+      await metadata();
+      await go('reunion');
+      signal();
+      toast('Sample records removed.');
+    });
+  }
+};
+function fail(e) {
+  console.error(e);
+  toast(e.message || String(e));
+}
+document.addEventListener('click', async (e) => {
+  try {
+    const el = e.target.closest('button,a');
+    for (const d of $$('details.dropdown[open]'))
+      if (!d.contains(e.target) || (el && d.contains(el))) d.open = false;
+    if (!el) return;
+    if (el.id === 'brand') {
+      e.preventDefault();
+      await go('reunion');
+    } else if (el.dataset.tab) await go(el.dataset.tab);
+    else if (el.dataset.founder) await go('reunion', el.dataset.founder);
+    else if (el.dataset.family) await go('families', el.dataset.family);
+    else if (el.dataset.jump) await jump(el.dataset.jump);
+    else if (el.dataset.relative) {
+      const id = el.dataset.relative;
+      if (tree.scene?.byId.has(id)) {
+        await select(id, true);
+        tree.center(id, true);
+      } else await jump(id);
+    } else if (el.dataset.action && actions[el.dataset.action]) await actions[el.dataset.action]();
+  } catch (e) {
+    fail(e);
+  }
+});
+document.addEventListener('change', (e) => {
+  if (e.target.hasAttribute('data-partners')) {
+    prefs.reunionPartners = e.target.checked;
+    savePrefs();
+    go('reunion', state.reunionBranch, true, { history: true }).catch(fail);
+  } else if (e.target.dataset.setting) {
+    tree.settings[e.target.dataset.setting] = e.target.checked;
+    prefs.display = { ...tree.settings };
+    savePrefs();
+    tree.request();
+  } else if (e.target.closest('.focus-select')) {
+    state.focus = e.target.value;
+    go('whole', null, true).catch(fail);
+  }
+});
+$('#scrim').onclick = () => {
+  closeSide();
+  closeDetail(false);
+};
+window.addEventListener('popstate', () => {
+  const { tab, group } = route();
+  go(tab, group, true, { history: true }).catch(fail);
+});
+small.addEventListener('change', () => {
+  $('#inspector').hidden = false;
+  $('.workspace').classList.remove('no-inspector');
+  closeSide();
+  closeDetail(false);
+  tree.resize();
+});
+phone.addEventListener('change', chrome);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#modal').open) {
+    closeSide();
+    closeDetail(false);
+    for (const d of $$('details.dropdown[open]')) d.open = false;
+  }
+});
+async function start() {
+  chrome();
+  await call('initialize');
+  if (window.KINFOLK_NATIVE) {
+    prefs = await call('get_preferences');
+    Object.assign(tree.settings, prefs.display || {});
+    theme();
+  }
+  await metadata();
+  const r = route();
+  await go(r.tab, r.group, false, { first: true, history: true });
+}
+start().catch((e) => {
+  const box = $('#tree-empty');
+  box.hidden = false;
+  box.textContent = 'The archive could not open. ' + e.message;
+  fail(e);
+});
