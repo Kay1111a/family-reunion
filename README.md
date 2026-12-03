@@ -1,6 +1,6 @@
 # Family Reunion
 
-Family Reunion is an family archive for Android, Windows and the web for following a generation of brothers and sisters through their descendants. Its fictional sample starts with Andrés and Clara Santos. It includes sixteen people in the full archive. The sample sibling tree follows eight of them across four generations, including the Flores and Garcia lines.
+Family Reunion is an offline family archive for Android, Windows and the web. Each gathering can follow a different group of brothers and sisters through their descendants. Its fictional sample starts with Andrés and Clara Santos. It includes sixteen people in the full archive. The sample sibling tree follows eight of them across four generations, including the Flores and Garcia lines.
 
 ## Organize reunions
 
