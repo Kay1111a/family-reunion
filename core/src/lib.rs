@@ -1,6 +1,7 @@
 // All tree commands run here on both platforms. The WASM host provides SQLite
 // statements and persistence; the native application uses the same schema.
 pub mod db;
+mod folders;
 mod grouping;
 mod reunion;
 #[cfg(target_arch = "wasm32")]
@@ -159,10 +160,10 @@ fn initialize(db: &dyn Database) -> Result<()> {
     {
         db.sql(s, &[])?;
     }
-    if db
+    let fresh = db
         .sql("SELECT key FROM meta WHERE key='initialized'", &[])?
-        .is_empty()
-    {
+        .is_empty();
+    if fresh {
         let people: Vec<Value> =
             serde_json::from_str(include_str!("sample.json")).map_err(|e| e.to_string())?;
         for (i, p) in people.iter().enumerate() {
@@ -205,7 +206,6 @@ fn initialize(db: &dyn Database) -> Result<()> {
             )?;
             relate(db, &json!({"kind":"parent","a":parent,"b":id}))?;
         }
-        db.sql("INSERT INTO reunion_founders VALUES ('p05'),('p08')", &[])?;
         db.sql("INSERT INTO sample_people SELECT id FROM persons", &[])?;
         grouping::rebuild(db)?;
         db.sql(
@@ -213,7 +213,7 @@ fn initialize(db: &dyn Database) -> Result<()> {
             &[],
         )?;
     }
-    Ok(())
+    folders::migrate(db, fresh)
 }
 fn family_tree(db: &dyn Database, g: &Value) -> Result<Value> {
     existing_group(db, g)?;
@@ -274,7 +274,8 @@ fn member_detail(db: &dyn Database, p: &Value) -> Result<Value> {
     )?;
     let relatives=db.sql("SELECT p.id,p.given,p.surname,p.photo,p.gender,p.born,p.died,p.deceased,p.home_group,CASE WHEN r.kind='spouse' THEN 'Spouse' WHEN r.a=? THEN 'Child' ELSE 'Parent' END AS relation FROM relationships r JOIN persons p ON p.id=CASE WHEN r.a=? THEN r.b ELSE r.a END WHERE r.a=? OR r.b=? ORDER BY CASE WHEN r.kind='spouse' THEN 0 ELSE 1 END,p.born,p.id",&[p.clone(),p.clone(),p.clone(),p.clone()])?;
     let memberships=db.sql("SELECT g.id,g.name,m.role FROM family_members m JOIN family_groups g ON g.id=m.group_id WHERE m.person_id=? ORDER BY g.name",std::slice::from_ref(p))?;
-    Ok(json!({"person":person,"relatives":relatives,"memberships":memberships}))
+    let reunions=db.sql("SELECT f.name FROM reunion_roster r JOIN reunion_folders f ON f.id=r.reunion_id WHERE r.person_id=? ORDER BY f.name", std::slice::from_ref(p))?;
+    Ok(json!({"person":person,"relatives":relatives,"memberships":memberships,"reunions":reunions}))
 }
 fn import_book(db: &dyn Database, p: &Value) -> Result<Value> {
     let g = &p["group_id"];
@@ -372,7 +373,18 @@ fn execute(db: &dyn Database, cmd: &str, p: &Value) -> Result<Value> {
         }
         "list_families" => Ok(json!(families(db)?)),
         "get_reunion_tree" => reunion::tree(db, p),
-        "get_reunion_founders" => Ok(json!(reunion::founders(db)?)),
+        "get_reunion_founders" => Ok(json!(reunion::founders(db, &folders::scope(p))?)),
+        "list_reunions" => folders::list(db),
+        "create_reunion" => folders::save(db, p, false),
+        "update_reunion" => folders::save(db, p, true),
+        "get_reunion_families" => folders::whole(db, p),
+        "delete_reunion" => {
+            db.sql(
+                "DELETE FROM reunion_folders WHERE id=?",
+                std::slice::from_ref(&p["id"]),
+            )?;
+            Ok(Value::Null)
+        }
         "set_reunion_founders" => reunion::replace(db, p),
         "get_whole_tree" => whole(db, p),
         "get_family_tree" => family_tree(db, group),
@@ -444,8 +456,8 @@ fn execute(db: &dyn Database, cmd: &str, p: &Value) -> Result<Value> {
             }
             if p["reunion_founder"] == true {
                 db.sql(
-                    "INSERT OR IGNORE INTO reunion_founders VALUES (?)",
-                    std::slice::from_ref(&saved),
+                    "INSERT OR IGNORE INTO reunion_roster VALUES (?,?)",
+                    &[folders::scope(p), saved.clone()],
                 )?;
             }
             grouping::rebuild(db)?;
@@ -515,6 +527,9 @@ pub fn is_write(cmd: &str) -> bool {
             | "save_person"
             | "update_person"
             | "delete_person"
+            | "create_reunion"
+            | "update_reunion"
+            | "delete_reunion"
             | "set_reunion_founders"
             | "add_relationship"
             | "create_family"

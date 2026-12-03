@@ -8,7 +8,7 @@
       name="description"
       content="Follow the branches of a sibling generation through their children, grandchildren and later descendants."
     />
-    <title>Family Reunion · Sibling branches</title>
+    <title>Family Reunion · Reunions</title>
     <link rel="icon" href="assets/leaf.svg" type="image/svg+xml" />
     <link rel="preload" href="assets/dmsans.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="assets/baskervville.woff2" as="font" type="font/woff2" crossorigin />
@@ -16,7 +16,7 @@
   </head>
   <body>
     <header class="topbar">
-      <a href="#reunion" id="brand" class="brand" aria-label="Family Reunion home"></a>
+      <a href="#reunions" id="brand" class="brand" aria-label="Family Reunion home"></a>
       <nav class="top-tabs" aria-label="Main navigation"></nav>
       <div class="top-actions">
         <button
@@ -51,6 +51,7 @@
           </div>
           <img class="engraving" src="assets/archive-tree.webp" alt="" width="500" height="375" />
           <div id="downloads" class="downloads" hidden>
+            <a href="downloads/Family-Reunion.apk" download>Android app</a><span aria-hidden="true"> · </span>
             <a href="downloads/Family-Reunion.exe" download>Windows app</a
             ><span aria-hidden="true"> · </span
             ><a href="downloads/Family-Reunion-Source.zip" download>Source code</a>
@@ -70,12 +71,14 @@
             ></button>
             <div>
               <div id="family-kicker" hidden></div>
-              <h1 id="title">Family reunion</h1>
+              <h1 id="title">Reunions</h1>
               <div class="stats" id="stats"></div>
             </div>
           </div>
           <div id="heading-actions"></div>
         </section>
+        <section id="folder-page" aria-label="Reunion folders" hidden></section>
+        <div class="folder-nav" id="folder-nav" hidden></div>
         <div id="family-tools" hidden></div>
         <section class="map-panel" id="map-panel" aria-label="Interactive family tree">
           <div class="map-head">

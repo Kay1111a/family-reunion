@@ -1,3 +1,8 @@
 /target/
 /dist/qa.html
 /dist/qa-*
+*.jks
+*.p12
+*.keystore
+*.idsig
+__pycache__/

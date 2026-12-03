@@ -19,6 +19,7 @@ export function blobData(blob) {
 const toData = async (path) =>
   path.startsWith('data:') ? path : blobData(await (await fetch(path)).blob());
 export function download(blob, name) {
+  if (window.familyReunionAndroid) return window.familyReunionAndroid.saveFile(blob, name);
   const url = URL.createObjectURL(blob),
     link = document.createElement('a');
   link.href = url;
@@ -508,7 +509,7 @@ export class Tree {
     const blob = new Blob(pieces, { type: 'image/svg+xml;charset=utf-8' });
     const name = title.replace(/[^\p{L}\p{N}-]+/gu, '-') + '-tree';
     if (format === 'svg') {
-      download(blob, name + '.svg');
+      await download(blob, name + '.svg');
       return;
     }
     const url = URL.createObjectURL(blob);
@@ -532,7 +533,7 @@ export class Tree {
           'image/png'
         )
       );
-      download(png, name + '.png');
+      await download(png, name + '.png');
     } finally {
       URL.revokeObjectURL(url);
     }

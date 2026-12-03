@@ -5,6 +5,7 @@ import { Tree } from './tree.js';
 import { fullName, lifespan, initials } from './layout.js';
 import {
   personForm,
+  reunionFolderForm,
   chooseSiblings,
   groupForm,
   manageMembers,
@@ -16,13 +17,15 @@ import { exportWorkbook } from './workbook.js';
 const $ = (q) => document.querySelector(q),
   $$ = (q) => Array.from(document.querySelectorAll(q));
 const tabs = [
-  ['reunion', 'sprig', 'Reunion'],
+  ['reunions', 'folder', 'Reunions'],
   ['whole', 'network', 'Whole family'],
   ['families', 'people', 'Families'],
   ['search', 'search', 'Search']
 ];
 const state = {
-  tab: 'reunion',
+  tab: 'reunions',
+  folders: [],
+  folderId: null,
   reunionBranch: null,
   founders: [],
   group: null,
@@ -43,6 +46,8 @@ const small = matchMedia('(max-width:1023px)'),
   phone = matchMedia('(max-width:767px)');
 let toastTimer,
   globalTick = 0;
+const insideFolder = (tab = state.tab) => tab === 'reunion' || tab === 'folder-families';
+const currentFolder = () => state.folders.find((f) => f.id === state.folderId);
 const currentGroup = () => state.meta.families.find((g) => g.id === state.group);
 const groupName = (g) =>
   g?.mode === 'manual' || g?.name === 'Ungrouped' ? g.name : (g?.name || '') + ' family';
@@ -113,6 +118,7 @@ function theme() {
 function chrome() {
   $('#downloads').hidden =
     !!window.KINFOLK_NATIVE ||
+    !!window.familyReunionAndroid ||
     location.hostname === 'localhost' ||
     location.hostname === '127.0.0.1';
   $('#brand').innerHTML = brandMark + '<span>Family Reunion</span>';
@@ -145,6 +151,11 @@ const tree = new Tree($('#tree'), $('#mini'), {
       go('reunion', id).catch(fail);
       return;
     }
+    if (state.tab === 'folder-families' && state.data?.compact) {
+      state.focus = id;
+      go('folder-families', null, true).catch(fail);
+      return;
+    }
     if (id === '__ungrouped') {
       state.focus = id;
       go('whole', null, true);
@@ -162,25 +173,25 @@ const tree = new Tree($('#tree'), $('#mini'), {
 });
 Object.assign(tree.settings, prefs.display || {});
 function folds() {
-  const k =
-    state.tab === 'reunion'
-      ? 'reunion/' + (state.reunionBranch || '')
-      : state.tab === 'whole'
-        ? 'whole'
-        : state.group;
+  const k = insideFolder()
+    ? state.folderId + '/' + state.tab + '/' + (state.reunionBranch || '')
+    : state.tab === 'whole'
+      ? 'whole'
+      : state.group;
   if (!state.folds.has(k)) state.folds.set(k, new Set());
   return state.folds.get(k);
 }
 function nav() {
+  const activeTab = insideFolder() ? 'reunions' : state.tab;
   const html = tabs
     .map(
       ([key, ic, label]) =>
         '<button class="tab ' +
-        (state.tab === key ? 'active' : '') +
+        (activeTab === key ? 'active' : '') +
         '" data-tab="' +
         key +
         '" ' +
-        (state.tab === key ? 'aria-current="page"' : '') +
+        (activeTab === key ? 'aria-current="page"' : '') +
         '>' +
         icon(ic, 18) +
         esc(label) +
@@ -190,9 +201,30 @@ function nav() {
   $('.top-tabs').innerHTML = html;
   $('.bottom-tabs').innerHTML = html;
   $('#directory .side-head h2').textContent =
-    state.tab === 'reunion' ? 'Sibling branches' : 'Family directory';
-  $('.new-family').hidden = state.tab === 'reunion';
-  if (state.tab === 'reunion') {
+    state.tab === 'reunion'
+      ? 'Sibling branches'
+      : state.tab === 'reunions'
+        ? 'Reunion folders'
+        : state.tab === 'folder-families'
+          ? 'Participating families'
+          : 'Family directory';
+  $('.new-family').hidden = state.tab === 'reunions' || insideFolder();
+  if (state.tab === 'reunions') {
+    $('#groups').innerHTML = state.folders
+      .map(
+        (f) =>
+          '<button class="group-row" data-open-folder="' +
+          esc(f.id) +
+          '">' +
+          icon('folder', 20) +
+          '<span><span class="group-name">' +
+          esc(f.name) +
+          '</span><span class="group-count">' +
+          esc(f.kind) +
+          '</span></span></button>'
+      )
+      .join('');
+  } else if (state.tab === 'reunion') {
     $('#groups').innerHTML =
       '<button class="group-row all ' +
       (state.reunionBranch ? '' : 'active') +
@@ -226,7 +258,7 @@ function nav() {
       '<span>All families</span>' +
       icon('right', 13) +
       '</button>' +
-      state.meta.families
+      (state.tab === 'folder-families' ? state.data?.clusters || [] : state.meta.families)
         .map(
           (g, i) =>
             '<button class="group-row ' +
@@ -246,7 +278,92 @@ function nav() {
         .join('');
   $('#sample-button').hidden = !state.meta.stats.sample_count;
 }
+function renderFolderHome() {
+  const count = state.folders.length;
+  $('#title').textContent = 'Reunions';
+  $('#stats').innerHTML =
+    '<span>' + icon('folder', 14) + plural(count, 'reunion folder') + '</span>';
+  $('#heading-actions').innerHTML = '';
+  $('#family-kicker').hidden = true;
+  $('#family-tools').hidden = true;
+  $('#map-panel').hidden = true;
+  $('#search-page').hidden = true;
+  $('#folder-page').innerHTML =
+    (count
+      ? '<div class="folder-grid">' +
+        state.folders
+          .map(
+            (f) =>
+              '<button class="folder-card" data-open-folder="' +
+              esc(f.id) +
+              '"><span class="folder-spine"></span>' +
+              '<span class="folder-kind">' +
+              icon('folder', 19) +
+              esc(f.kind) +
+              '</span>' +
+              '<strong>' +
+              esc(f.name) +
+              '</strong><span class="folder-figures">' +
+              groupCount(f.family_count) +
+              ' · ' +
+              plural(f.member_count, 'member') +
+              '</span>' +
+              '<span class="folder-open">' +
+              icon('right', 16) +
+              '</span></button>'
+          )
+          .join('') +
+        '</div>'
+      : '<section class="folder-empty">' +
+        icon('folder', 36) +
+        '<h2>Your first reunion</h2><p>Create a folder to choose the relatives and families taking part.</p></section>') +
+    '<button class="archive-link" data-tab="whole">' +
+    icon('network', 22) +
+    '<span><strong>Whole family archive</strong><small>See everyone across your family groups.</small></span>' +
+    icon('right', 17) +
+    '</button>';
+}
 function head() {
+  const home = state.tab === 'reunions',
+    folder = currentFolder();
+  $('.workspace').classList.toggle('folder-home', home);
+  $('#folder-page').hidden = !home;
+  $('#folder-nav').hidden = !insideFolder();
+  $('.add-main').dataset.action = home ? 'create-folder' : 'add';
+  if (home) {
+    $('.add-main').innerHTML = icon('plus', 17) + '<span>New folder</span>';
+    renderFolderHome();
+    return;
+  }
+  if (folder && insideFolder()) {
+    $('#folder-nav').innerHTML =
+      '<button class="soft-button folder-back" data-tab="reunions">' +
+      icon('folder', 15) +
+      'All reunions</button>' +
+      '<nav class="folder-switch" aria-label="Reunion views">' +
+      [
+        ['reunion', 'Sibling branches'],
+        ['folder-families', 'Whole families']
+      ]
+        .map(
+          ([key, label]) =>
+            '<button data-folder-view="' +
+            key +
+            '"' +
+            (state.tab === key ? ' aria-current="page"' : '') +
+            '>' +
+            label +
+            '</button>'
+        )
+        .join('') +
+      '</nav>' +
+      menu(
+        icon('more', 18) + '<span class="sr-only">Folder settings</span>',
+        item('edit-folder', 'Edit folder', 'edit') +
+          item('delete-folder', 'Delete folder', 'trash'),
+        'soft-button'
+      );
+  }
   orientation();
   const reunion = state.tab === 'reunion',
     founder = state.founders.find((p) => p.id === state.reunionBranch);
@@ -256,21 +373,22 @@ function head() {
   $('#title').textContent = reunion
     ? founder
       ? fullName(founder) + '’s branch'
-      : 'Family reunion'
-    : search
-      ? 'Search the archive'
-      : family
-        ? groupName(g)
-        : state.tab === 'families'
-          ? 'Families'
-          : 'Whole family';
+      : folder.name
+    : state.tab === 'folder-families'
+      ? folder.name
+      : search
+        ? 'Search the archive'
+        : family
+          ? groupName(g)
+          : state.tab === 'families'
+            ? 'Families'
+            : 'Whole family';
   $('.add-main').innerHTML =
     icon('plus', 17) + '<span>' + (reunion ? 'Add relative' : 'Add person') + '</span>';
-  $('#family-kicker').hidden = !family && !reunion;
-  if (reunion) {
+  $('#family-kicker').hidden = !family && !insideFolder();
+  if (insideFolder()) {
     $('#family-kicker').className = 'family-kicker';
-    $('#family-kicker').innerHTML =
-      icon('sprig', 14) + (founder ? 'Sibling branch' : 'Brothers &amp; sisters');
+    $('#family-kicker').innerHTML = icon('folder', 14) + esc(founder ? folder.name : folder.kind);
   }
   if (family) {
     $('#family-kicker').className = 'family-kicker';
@@ -292,16 +410,21 @@ function head() {
         [plural(r.descendants, 'descendant'), 'sprig'],
         [plural(r.generations, 'generation'), 'generations']
       ]
-    : family
+    : state.tab === 'folder-families'
       ? [
-          [plural(g.member_count, 'member'), 'people'],
-          [plural(g.generation_count, 'generation'), 'generations']
+          [plural(folder.member_count, 'member'), 'people'],
+          [groupCount(folder.family_count), 'shield']
         ]
-      : [
-          [plural(stats.people ?? 0, 'person').replace(/persons$/, 'people'), 'people'],
-          [groupCount(stats.families ?? 0), 'shield'],
-          [plural(stats.generations ?? 0, 'generation'), 'generations']
-        ];
+      : family
+        ? [
+            [plural(g.member_count, 'member'), 'people'],
+            [plural(g.generation_count, 'generation'), 'generations']
+          ]
+        : [
+            [plural(stats.people ?? 0, 'person').replace(/persons$/, 'people'), 'people'],
+            [groupCount(stats.families ?? 0), 'shield'],
+            [plural(stats.generations ?? 0, 'generation'), 'generations']
+          ];
   $('#stats').innerHTML = fields
     .map(([name, k]) => '<span>' + icon(k, 13) + name + '</span>')
     .join('');
@@ -381,10 +504,10 @@ function head() {
       )
       .join('');
     const focus =
-      state.data?.compact && state.tab === 'whole'
+      state.data?.compact && (state.tab === 'whole' || state.tab === 'folder-families')
         ? '<label class="focus-select">Expanded family<select aria-label="Expanded family">' +
           [
-            ...state.meta.families,
+            ...(state.tab === 'folder-families' ? state.data.clusters : state.meta.families),
             ...(state.data.ungrouped?.n ? [{ id: '__ungrouped', name: 'Ungrouped' }] : [])
           ]
             .map(
@@ -430,6 +553,13 @@ function draw(reset = true) {
       icon('sprig', 25) +
       '<h3>Who starts your reunion tree?</h3><p>Add the first brother or sister, or choose siblings already in the archive.</p>' +
       button('add-founder', 'Add starting sibling', 'plus', 'primary');
+    return;
+  }
+  if (empty && state.tab === 'folder-families') {
+    el.innerHTML =
+      icon('shield', 25) +
+      '<h3>No family members in this folder yet</h3><p>Choose a participating family group or add a starting sibling.</p>' +
+      button('edit-folder', 'Choose families', 'people', 'primary');
     return;
   }
   if (empty) {
@@ -579,21 +709,39 @@ async function select(id, open = false) {
   }
 }
 async function metadata() {
-  [state.meta, state.founders] = await Promise.all([call('archive'), call('get_reunion_founders')]);
+  [state.meta, state.folders] = await Promise.all([call('archive'), call('list_reunions')]);
 }
 function route() {
-  const [tab, path] = location.hash.replace(/^#/, '').split('/');
-  return {
-    tab: tabs.some((t) => t[0] === tab) ? tab : 'reunion',
-    group: path ? decodeURIComponent(path) : null
-  };
+  const [tab, path, view, branch] = location.hash
+    .slice(1)
+    .split('/')
+    .map((part) => {
+      try {
+        return decodeURIComponent(part);
+      } catch {
+        return '';
+      }
+    });
+  if (tab === 'reunions' && path)
+    return {
+      tab: view === 'families' ? 'folder-families' : 'reunion',
+      folderId: path,
+      group: branch || null
+    };
+  if (tab === 'reunion') return { tab: 'reunion', folderId: 'original', group: path || null };
+  return { tab: tabs.some((t) => t[0] === tab) ? tab : 'reunions', group: path || null };
 }
 function urlFor(tab, group) {
-  return (
-    '#' +
-    tab +
-    ((tab === 'families' || tab === 'reunion') && group ? '/' + encodeURIComponent(group) : '')
-  );
+  if (insideFolder(tab))
+    return (
+      '#reunions/' +
+      encodeURIComponent(state.folderId) +
+      '/' +
+      (tab === 'folder-families'
+        ? 'families'
+        : 'siblings' + (group ? '/' + encodeURIComponent(group) : ''))
+    );
+  return '#' + tab + (tab === 'families' && group ? '/' + encodeURIComponent(group) : '');
 }
 async function go(tab, group = null, force = false, settings = {}) {
   const openingBranch = tab === 'reunion' && group && (!force || state.reunionBranch !== group);
@@ -604,6 +752,20 @@ async function go(tab, group = null, force = false, settings = {}) {
     tab = 'whole';
     group = null;
   }
+  let folder = insideFolder(tab)
+    ? state.folders.find((f) => f.id === (settings.folderId || state.folderId || 'original'))
+    : null;
+  if (insideFolder(tab) && !folder) tab = 'reunions';
+  const founders =
+    tab === 'reunion' ? await call('get_reunion_founders', { reunion_id: folder.id }) : [];
+  if (epoch !== state.epoch) return;
+  ++state.detailEpoch;
+  if ((folder?.id || null) !== state.folderId) {
+    state.focus = null;
+    state.selected = null;
+  }
+  state.founders = founders;
+  state.folderId = folder?.id || null;
   state.tab = tab;
   if (tab === 'families') {
     const wanted = group || state.lastGroup;
@@ -620,27 +782,35 @@ async function go(tab, group = null, force = false, settings = {}) {
   state.data = null;
   nav();
   head();
-  if (tab === 'search') {
+  if (tab === 'reunions' || tab === 'search') {
     state.detailEpoch++;
     state.selected = null;
     state.detail = null;
     renderDetails();
-    await searchPage();
+    if (tab === 'search') await searchPage();
     return;
   }
   const data =
     tab === 'reunion'
       ? await call('get_reunion_tree', {
+          reunion_id: state.folderId,
           founder_id: state.reunionBranch,
           show_partners: !!prefs.reunionPartners
         })
-      : tab === 'whole'
-        ? await call('get_whole_tree', { compact: true, focus_id: state.focus })
-        : state.group
-          ? await call('get_family_tree', { group_id: state.group })
-          : { persons: [], relationships: [], linked_families: [] };
+      : tab === 'folder-families'
+        ? await call('get_reunion_families', {
+            reunion_id: state.folderId,
+            compact: true,
+            focus_id: state.focus
+          })
+        : tab === 'whole'
+          ? await call('get_whole_tree', { compact: true, focus_id: state.focus })
+          : state.group
+            ? await call('get_family_tree', { group_id: state.group })
+            : { persons: [], relationships: [], linked_families: [] };
   if (epoch !== state.epoch) return;
   state.data = data;
+  if (tab === 'folder-families') nav();
   if (data.compact) state.focus = data.focus_id;
   let picked = settings.pick || (openingBranch ? state.reunionBranch : state.selected);
   if (!data.persons.some((p) => p.id === picked))
@@ -702,7 +872,7 @@ window.addEventListener('focus', async () => {
     const meta = await call('archive');
     if (t === globalTick && meta.stats.revision !== state.meta.stats.revision) {
       state.meta = meta;
-      state.founders = await call('get_reunion_founders');
+      state.folders = await call('list_reunions');
       await go(state.tab, activeScope(), true, { history: true });
     }
   } catch {}
@@ -762,14 +932,45 @@ async function searchResults(append = false) {
       ? button('more-results', 'More results', 'down', 'soft-button')
       : '';
 }
+async function saveFolder(id, edited) {
+  await metadata();
+  const f = state.folders.find((item) => item.id === id);
+  const tab =
+    edited && insideFolder() ? state.tab : f?.group_ids.length ? 'folder-families' : 'reunion';
+  await go(tab, edited ? state.reunionBranch : null, true, { folderId: id });
+  signal();
+  toast(edited ? 'Reunion folder updated.' : 'Reunion folder created.');
+}
 const actions = {
+  'create-folder'() {
+    reunionFolderForm(null, state.meta.families, (id) => saveFolder(id, false));
+  },
+  'edit-folder'() {
+    reunionFolderForm(currentFolder(), state.meta.families, (id) => saveFolder(id, true));
+  },
+  'delete-folder'() {
+    const f = currentFolder();
+    if (!f) return;
+    confirmForm(
+      'Delete ' + f.name + '?',
+      'This removes the reunion folder and its starting-sibling list. Its people, relationships and family groups stay in the archive.',
+      'Delete folder',
+      async () => {
+        await call('delete_reunion', { id: f.id });
+        await metadata();
+        await go('reunions');
+        signal();
+        toast('Reunion folder deleted.');
+      }
+    );
+  },
   theme() {
     prefs.theme = prefs.theme === 'dark' ? 'light' : 'dark';
     savePrefs();
     theme();
   },
   'choose-siblings'() {
-    chooseSiblings(state.founders, async () => {
+    chooseSiblings(state.founders, state.folderId, async () => {
       await refresh();
       toast('Starting siblings updated.');
     });
@@ -784,7 +985,7 @@ const actions = {
         signal();
         toast('Starting sibling added.');
       },
-      { founder: true }
+      { founder: true, reunionId: state.folderId }
     );
   },
   'add-child'() {
@@ -809,6 +1010,20 @@ const actions = {
   minus: () => tree.zoom(1 / 1.24),
   fit: () => tree.fit(),
   add() {
+    if (state.tab === 'folder-families') {
+      const groups = state.data?.clusters || [];
+      if (!groups.length) return actions['add-founder']();
+      personForm(
+        null,
+        null,
+        async (id) => {
+          await refresh(id, true);
+          toast('Person added.');
+        },
+        { folderGroups: groups }
+      );
+      return;
+    }
     if (state.tab === 'reunion') {
       if (!state.founders.length) return actions['add-founder']();
       if (
@@ -842,9 +1057,9 @@ const actions = {
     if (!person) return;
     let message =
       'This removes their record, family memberships, and relationship links. Their relatives keep their own records.';
-    if (state.founders.some((f) => f.id === person.id))
+    if (state.detail.reunions?.length)
       message +=
-        ' This starting sibling’s reunion branch will close. Descendants remain in the whole family tree.';
+        ' This starting sibling’s reunion branch will close in each affected folder. Descendants remain in the whole family tree.';
     confirmForm('Delete ' + fullName(person) + '?', message, 'Delete person', async () => {
       await call('delete_person', { id: person.id });
       for (const folded of state.folds.values()) folded.delete(person.id);
@@ -923,13 +1138,14 @@ const actions = {
       state.selected = null;
       state.detail = null;
       await metadata();
-      await go('reunion');
+      await go('reunions');
       signal();
       toast('Sample records removed.');
     });
   }
 };
 function fail(e) {
+  if (e?.name === 'AbortError') return;
   console.error(e);
   toast(e.message || String(e));
 }
@@ -941,8 +1157,15 @@ document.addEventListener('click', async (e) => {
     if (!el) return;
     if (el.id === 'brand') {
       e.preventDefault();
-      await go('reunion');
-    } else if (el.dataset.tab) await go(el.dataset.tab);
+      await go('reunions');
+    } else if (el.dataset.openFolder) {
+      const f = state.folders.find((item) => item.id === el.dataset.openFolder);
+      if (f)
+        await go(!f.founder_count && f.family_count ? 'folder-families' : 'reunion', null, false, {
+          folderId: f.id
+        });
+    } else if (el.dataset.folderView) await go(el.dataset.folderView);
+    else if (el.dataset.tab) await go(el.dataset.tab);
     else if (el.dataset.founder) await go('reunion', el.dataset.founder);
     else if (el.dataset.family) await go('families', el.dataset.family);
     else if (el.dataset.jump) await jump(el.dataset.jump);
@@ -969,7 +1192,7 @@ document.addEventListener('change', (e) => {
     tree.request();
   } else if (e.target.closest('.focus-select')) {
     state.focus = e.target.value;
-    go('whole', null, true).catch(fail);
+    go(state.tab, null, true).catch(fail);
   }
 });
 $('#scrim').onclick = () => {
@@ -977,8 +1200,8 @@ $('#scrim').onclick = () => {
   closeDetail(false);
 };
 window.addEventListener('popstate', () => {
-  const { tab, group } = route();
-  go(tab, group, true, { history: true }).catch(fail);
+  const { tab, group, folderId } = route();
+  go(tab, group, true, { history: true, folderId }).catch(fail);
 });
 small.addEventListener('change', () => {
   $('#inspector').hidden = false;
@@ -987,7 +1210,10 @@ small.addEventListener('change', () => {
   closeDetail(false);
   tree.resize();
 });
-phone.addEventListener('change', chrome);
+phone.addEventListener('change', () => {
+  chrome();
+  head();
+});
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !$('#modal').open) {
     closeSide();
@@ -1005,7 +1231,7 @@ async function start() {
   }
   await metadata();
   const r = route();
-  await go(r.tab, r.group, false, { first: true, history: true });
+  await go(r.tab, r.group, false, { first: true, history: true, folderId: r.folderId });
 }
 start().catch((e) => {
   const box = $('#tree-empty');

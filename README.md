@@ -1,10 +1,18 @@
 # Family Reunion
 
-Family Reunion is an offline-capable web and Windows app for following a generation of brothers and sisters through their descendants. Its fictional sample starts with Andrés and Clara Santos. It includes sixteen people in the full archive. The reunion opens on eight of them across four generations, including the Flores and Garcia lines.
+Family Reunion is an family archive for Android, Windows and the web for following a generation of brothers and sisters through their descendants. Its fictional sample starts with Andrés and Clara Santos. It includes sixteen people in the full archive. The sample sibling tree follows eight of them across four generations, including the Flores and Garcia lines.
+
+## Organize reunions
+
+Open **Reunions → New folder**, enter a name and a reunion type, and select any participating family groups. You can enter your own type, such as a cousins’ gathering or a clan homecoming. A folder can start empty.
+
+Each folder offers **Sibling branches** and **Whole families**. The first follows the selected brothers and sisters through their children and later generations. The second combines their family groups and any additional groups selected for that gathering. A relative can take part in several reunions and keeps one person record. **Whole family** in the main navigation opens the entire archive.
+
+Use **Folder settings → Edit folder** to rename the gathering, change its type or choose groups. **Delete folder** removes that gathering and its sibling list. The relatives and their relationships remain available in other folders and in the archive. When you update the app, your existing reunion becomes the **Family reunion** folder with its saved starting siblings.
 
 ## Start a reunion tree
 
-1. Open **Reunion**. The starting siblings appear together in the top row, ordered by birth year. Children, grandchildren and later generations appear below. Select a sibling in the directory or click a branch heading to follow just that sibling. **All branches** restores the full reunion.
+1. Open a reunion folder and choose **Sibling branches**. The starting siblings appear together in the top row, ordered by birth year. Children, grandchildren and later generations appear below. Select a sibling in the directory or click a branch heading to follow just that sibling. **All branches** restores the full reunion.
 2. To use your own family, open **About the sample archive** and remove the fictional records. Use **Add starting sibling** for each brother and sister. **Choose siblings** selects people you already entered. Their parents do not need records.
 3. Select any sibling or descendant, then choose **Add child** in their person record. Each child can have a different surname. Repeat for grandchildren and later generations. Use **Show spouses** to include partners. A shared descendant appears once in the overview and can be found through either parent’s branch.
 4. Choose **Export tree** for a PNG or SVG of the reunion or opened branch. **Whole family**, **Families** and **Search** give access to the wider archive.
@@ -27,7 +35,13 @@ Each family has its own Excel import and export. An exported workbook contains P
 
 Import validates the whole workbook before committing it. A matching ID updates that family's person. An identical person who is already in another family can be linked without duplicating them. Conflicting edits to an outside record stop the import. Relationships and records absent from the workbook are retained.
 
-The browser stores the SQLite archive in IndexedDB in the current browser profile. The Windows app stores its archive in the user's local application data folder at FamilyReunion/archive.sqlite3. These are independent archives. Excel transfers the selected family's records between them. With the desktop app closed, copying the FamilyReunion database files preserves the native archive.
+Android keeps its SQLite archive in app-private WebView storage. The browser stores its archive in IndexedDB in the current browser profile. The Windows app stores its archive in the user's local application data folder at FamilyReunion/archive.sqlite3. Each installation keeps its own archive. Excel transfers the selected family's records between them. With the desktop app closed, copying the FamilyReunion database files preserves the native archive.
+
+## Android
+
+Download [Family-Reunion.apk](dist/downloads/Family-Reunion.apk) onto a phone running Android 10 or later and open it to install. All screens, fonts, portraits and database engines are bundled. Open a reunion folder to browse or edit offline. PNG, SVG and Excel exports use the Android file picker.
+
+To build a signed APK from this checkout, install a JDK, Android SDK Platform 35 and Build Tools 35.0.0. Set `ANDROID_HOME` and provide the keystore password in `REUNION_STORE_PASSWORD`. Run `python android/build.py --keystore /path/to/release.p12 --alias family-reunion`. Use the same key and increase the manifest version code for future updates.
 
 ## Run or develop
 
@@ -41,7 +55,7 @@ python -m http.server 8000 --directory dist
 
 The Rust workspace contains core for the schema, grouping, search, transactions and command interface, and desktop for the Windows WebView and SQLite transport. The browser calls the same core compiled as WebAssembly. Its worker bridges SQLite through SQL.js. No external fonts or JavaScript services are required at runtime.
 
-The reunion commands are `get_reunion_founders`, `set_reunion_founders` and `get_reunion_tree`. To filter the reunion, pass a `founder_id`. Set `show_partners` to include spouses. The selected sibling roster belongs to this archive.
+Use `list_reunions`, `create_reunion`, `update_reunion` and `delete_reunion` for folders. Folder properties include `name`, `kind` and the selected `group_ids`. Pass `reunion_id` to `get_reunion_founders`, `set_reunion_founders`, `get_reunion_tree` and `get_reunion_families`. The sibling tree also accepts `founder_id` and `show_partners`.
 
 The family command names are list_families, create_family, update_family, delete_family, assign_member, remove_member, get_family_tree and get_whole_tree. Commands accept a JSON payload. Family reads use group_id, family edits use id, and membership commands use group_id and person_id. The full whole-tree command returns people, relationships and clusters. The UI requests compact mode above 300 people and fetches family trees when opened.
 

@@ -67,7 +67,7 @@ export async function exportWorkbook(group, data) {
   const file = new Blob([await book.xlsx.writeBuffer()], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
   });
-  download(file, group.name.replace(/[^\p{L}\p{N}-]+/gu, '-') + '-family.xlsx');
+  await download(file, group.name.replace(/[^\p{L}\p{N}-]+/gu, '-') + '-family.xlsx');
 }
 function value(cell) {
   const v = cell.value;

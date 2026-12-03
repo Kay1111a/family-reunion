@@ -149,8 +149,10 @@ async function run() {
     'The surviving relative has no link to the deleted person'
   );
   frame.width = '1160';
-  if (doc.querySelector('.top-tabs [data-tab=reunion]')) {
-    click(doc, '.top-tabs [data-tab=reunion]');
+  if (doc.querySelector('.top-tabs [data-tab=reunions]')) {
+    click(doc, '.top-tabs [data-tab=reunions]');
+    await until(() => doc.querySelector('#folder-page [data-open-folder=original]'), 'reunion folders');
+    click(doc, '#folder-page [data-open-folder=original]');
     await until(() => doc.querySelector('[data-founder=p08]'), 'reunion directory');
     click(doc, '[data-founder=p08]');
     await until(

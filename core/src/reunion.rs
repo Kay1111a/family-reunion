@@ -6,13 +6,14 @@ use crate::{
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-pub fn founders(db: &dyn Database) -> Result<Vec<Value>> {
-    db.sql("SELECT p.id,p.given,p.surname,p.born FROM reunion_founders f JOIN persons p ON p.id=f.person_id ORDER BY p.born IS NULL,p.born,p.given,p.surname,p.id", &[])
+pub fn founders(db: &dyn Database, rid: &Value) -> Result<Vec<Value>> {
+    crate::folders::exists(db, rid)?;
+    db.sql("SELECT p.id,p.given,p.surname,p.born FROM reunion_roster f JOIN persons p ON p.id=f.person_id WHERE f.reunion_id=? ORDER BY p.born IS NULL,p.born,p.given,p.surname,p.id", std::slice::from_ref(rid))
 }
 
 pub fn validate(db: &dyn Database) -> Result<()> {
     // UNION also terminates safely while a malformed import is being validated.
-    let conflicts = db.sql("WITH RECURSIVE below(id) AS (SELECT r.b FROM relationships r JOIN reunion_founders f ON f.person_id=r.a WHERE r.kind='parent' UNION SELECT r.b FROM relationships r JOIN below ON r.a=below.id WHERE r.kind='parent') SELECT 1 FROM below JOIN reunion_founders f ON f.person_id=below.id LIMIT 1", &[])?;
+    let conflicts = db.sql("WITH RECURSIVE below(folder,id) AS (SELECT f.reunion_id,r.b FROM relationships r JOIN reunion_roster f ON f.person_id=r.a WHERE r.kind='parent' UNION SELECT below.folder,r.b FROM relationships r JOIN below ON r.a=below.id WHERE r.kind='parent') SELECT 1 FROM below JOIN reunion_roster f ON f.person_id=below.id AND f.reunion_id=below.folder LIMIT 1", &[])?;
     if !conflicts.is_empty() {
         return Err("Starting siblings must be in the same generation. One of these people is a descendant of another starting sibling.".into());
     }
@@ -33,9 +34,11 @@ fn ids(value: &Value) -> Result<BTreeSet<String>> {
     Ok(selected)
 }
 pub fn replace(db: &dyn Database, p: &Value) -> Result<Value> {
+    let rid = crate::folders::scope(p);
+    crate::folders::exists(db, &rid)?;
     let next = ids(&p["ids"])?;
     if !p["expected"].is_null() {
-        let current = founders(db)?
+        let current = founders(db, &rid)?
             .iter()
             .map(|v| v["id"].as_str().unwrap().to_owned())
             .collect();
@@ -43,18 +46,24 @@ pub fn replace(db: &dyn Database, p: &Value) -> Result<Value> {
             return Err("The starting siblings changed in another window. Reopen the list to see the latest names.".into());
         }
     }
-    db.sql("DELETE FROM reunion_founders", &[])?;
+    db.sql(
+        "DELETE FROM reunion_roster WHERE reunion_id=?",
+        std::slice::from_ref(&rid),
+    )?;
     for id in next {
         let arg = [json!(id)];
         first(db, "SELECT id FROM persons WHERE id=?", &arg)?;
-        db.sql("INSERT INTO reunion_founders(person_id) VALUES(?)", &arg)?;
+        db.sql(
+            "INSERT INTO reunion_roster VALUES(?,?)",
+            &[rid.clone(), arg[0].clone()],
+        )?;
     }
     validate(db)?;
     Ok(Value::Null)
 }
 
 pub fn tree(db: &dyn Database, params: &Value) -> Result<Value> {
-    let roster = founders(db)?;
+    let roster = founders(db, &crate::folders::scope(params))?;
     let selected = params["founder_id"].as_str();
     let active = roster
         .iter()

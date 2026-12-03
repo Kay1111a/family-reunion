@@ -6,12 +6,12 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 target = Path(sys.argv[1]).resolve()
 target.parent.mkdir(parents=True, exist_ok=True)
-top_files = {"README.md", "Cargo.toml", "Cargo.lock"}
-trees = {"core","desktop","launcher","dist","scripts","tests"}
+top_files = {"README.md", "Cargo.toml", "Cargo.lock", ".github/workflows/android.yml"}
+trees = {"core","desktop","launcher","dist","scripts","tests","android"}
 with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=8) as archive:
     for path in sorted(root.rglob("*")):
         relative = path.relative_to(root)
-        if not path.is_file() or path == target:
+        if not path.is_file() or path == target or path.suffix.lower() in {".jks", ".p12", ".keystore", ".idsig"}:
             continue
         if relative.as_posix() not in top_files and relative.parts[0] not in trees:
             continue

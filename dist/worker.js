@@ -14,6 +14,9 @@ const writes = new Set([
   'update_person',
   'delete_person',
   'set_reunion_founders',
+  'create_reunion',
+  'update_reunion',
+  'delete_reunion',
   'add_relationship',
   'create_family',
   'update_family',
@@ -124,7 +127,12 @@ async function invoke(cmd, payload) {
   const work = async () => {
     for (let attempt = 0; attempt < 5; attempt++) {
       await latest();
-      if (cmd === 'initialize' && revision > 0) return null;
+      if (
+        cmd === 'initialize' &&
+        revision > 0 &&
+        db.exec('PRAGMA user_version')[0]?.values[0][0] >= 3
+      )
+        return null;
       const result = run(cmd, payload);
       if (!writes.has(cmd)) return result;
       try {

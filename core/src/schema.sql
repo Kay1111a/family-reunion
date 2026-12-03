@@ -30,5 +30,17 @@ CREATE TABLE IF NOT EXISTS membership_edits (
 CREATE TABLE IF NOT EXISTS lineage (person_id TEXT PRIMARY KEY REFERENCES persons(id) ON DELETE CASCADE, group_id TEXT NOT NULL REFERENCES family_groups(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS suppressed_lineage (person_id TEXT PRIMARY KEY REFERENCES persons(id) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS sample_people (person_id TEXT PRIMARY KEY REFERENCES persons(id) ON DELETE CASCADE);
-CREATE TABLE IF NOT EXISTS reunion_founders (person_id TEXT PRIMARY KEY REFERENCES persons(id) ON DELETE CASCADE);
-PRAGMA user_version=2;
+CREATE TABLE IF NOT EXISTS reunion_folders (
+ id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL,
+ version INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS reunion_roster (
+ reunion_id TEXT NOT NULL REFERENCES reunion_folders(id) ON DELETE CASCADE,
+ person_id TEXT NOT NULL REFERENCES persons(id) ON DELETE CASCADE, PRIMARY KEY(reunion_id,person_id)
+);
+CREATE INDEX IF NOT EXISTS roster_person ON reunion_roster(person_id);
+CREATE TABLE IF NOT EXISTS reunion_groups (
+ reunion_id TEXT NOT NULL REFERENCES reunion_folders(id) ON DELETE CASCADE,
+ group_id TEXT NOT NULL REFERENCES family_groups(id) ON DELETE CASCADE, PRIMARY KEY(reunion_id,group_id)
+);
+PRAGMA user_version=3;

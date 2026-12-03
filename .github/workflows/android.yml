@@ -1,0 +1,35 @@
+name: Android reunion folders
+on:
+  push:
+    paths:
+      - dist/downloads/Family-Reunion.apk
+      - scripts/check-android.py
+      - .github/workflows/android.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start an Android 14 device
+        shell: bash
+        run: |
+          sudo chmod a+rw /dev/kvm
+          image='system-images;android-34;google_apis;x86_64'
+          sdkmanager "$image" > "$RUNNER_TEMP/sdk.log"
+          echo no | avdmanager create avd --force --name reunion --package "$image"
+          "$ANDROID_HOME/emulator/emulator" -avd reunion -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -cores 2 -memory 2048 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done'
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+      - name: Install the release and exercise its folders offline
+        run: python3 scripts/check-android.py dist/downloads/Family-Reunion.apk
+      - name: Show device diagnostics on failure
+        if: failure()
+        run: |
+          tail -25 "$RUNNER_TEMP/emulator.log" || true
+          adb shell dumpsys activity activities | grep mResumedActivity || true
+          adb logcat -d -s 'chromium:E' 'AndroidRuntime:E' | tail -50 || true

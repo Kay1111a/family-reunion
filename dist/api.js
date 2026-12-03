@@ -14,7 +14,9 @@ export async function call(cmd, payload = {}) {
     return value.value;
   }
   if (!worker) {
-    worker = new Worker('worker.js');
+    worker = window.familyReunionAndroid
+      ? window.familyReunionAndroid.createWorker()
+      : new Worker('worker.js');
     worker.onmessage = ({ data }) => {
       const task = tasks.get(data.id);
       if (!task) return;

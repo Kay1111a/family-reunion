@@ -111,11 +111,22 @@ export function personForm(
   person,
   group,
   onSave,
-  { parent = null, founder = false, relatives = [] } = {}
+  { parent = null, founder = false, reunionId = null, relatives = [], folderGroups = [] } = {}
 ) {
   const p = person || {},
     gender = p.gender || 'other';
   const controls =
+    (folderGroups.length
+      ? field(
+          'Family group',
+          '<select name="assigned_group">' +
+            folderGroups
+              .map((g) => '<option value="' + esc(g.id) + '">' + esc(g.name) + '</option>')
+              .join('') +
+            '</select>',
+          true
+        )
+      : '') +
     field(
       'Given name',
       input('given', p.given, 'required maxlength="120" autocomplete="given-name"')
@@ -183,10 +194,15 @@ export function personForm(
         if (node.isConnected && type !== original?.type) payload.links.push({ id: getId(), type });
       }
       if (parent) payload.links.push({ id: parent.id, type: 'parent' });
-      if (founder) payload.reunion_founder = true;
+      if (founder) {
+        payload.reunion_founder = true;
+        payload.reunion_id = reunionId;
+      }
       delete payload.picture;
       if (p.id) payload.id = p.id;
       if (!p.id && group) payload.group_id = group.id;
+      if (!p.id && folderGroups.length) payload.group_id = fd.get('assigned_group');
+      delete payload.assigned_group;
       const saved = await call(person ? 'update_person' : 'save_person', payload);
       await onSave(saved.id);
     }
@@ -363,7 +379,57 @@ export function importForm(group, onSave) {
   };
 }
 
-export function chooseSiblings(founders, onSave) {
+export function reunionFolderForm(folder, groups, onSave) {
+  const selected = new Set(folder?.group_ids || []);
+  const choices = groups
+    .map(
+      (g) =>
+        '<label class="checkline"><input type="checkbox" name="group_id" value="' +
+        esc(g.id) +
+        '"' +
+        (selected.has(g.id) ? ' checked' : '') +
+        '><span>' +
+        esc(g.name) +
+        '</span></label>'
+    )
+    .join('');
+  show(
+    folder ? 'Edit reunion folder' : 'New reunion folder',
+    '<form><div class="form-grid">' +
+      field(
+        'Folder name',
+        input(
+          'name',
+          folder?.name,
+          'required maxlength="100" placeholder="e.g. Summer homecoming"'
+        ),
+        true
+      ) +
+      field(
+        'Reunion type',
+        input('kind', folder?.kind ?? 'Family reunion', 'maxlength="80" list="reunion-types"') +
+          '<datalist id="reunion-types"><option>Family reunion</option><option>Sibling reunion</option><option>Clan reunion</option><option>Homecoming</option></datalist>',
+        true
+      ) +
+      '<fieldset class="wide folder-groups"><legend>Participating families</legend><p class="form-note">Choose any family groups to include. Starting siblings and their descendants also bring their family groups.</p>' +
+      (choices || '<p class="form-note">You can create family groups from the Families tab.</p>') +
+      '</fieldset></div>' +
+      buttons(folder ? 'Save changes' : 'Create folder') +
+      '</form>',
+    async (fd) => {
+      const payload = {
+        name: fd.get('name'),
+        kind: fd.get('kind'),
+        group_ids: fd.getAll('group_id')
+      };
+      if (folder) Object.assign(payload, { id: folder.id, version: folder.version });
+      const result = await call(folder ? 'update_reunion' : 'create_reunion', payload);
+      await onSave(result.id);
+    }
+  );
+}
+
+export function chooseSiblings(founders, reunionId, onSave) {
   const expected = founders.map((p) => p.id);
   const chosen = new Map(founders.map((p) => [p.id, p]));
   const token = show(
@@ -379,7 +445,11 @@ export function chooseSiblings(founders, onSave) {
       buttons('Save starting siblings') +
       '</form>',
     async () => {
-      await call('set_reunion_founders', { ids: [...chosen.keys()], expected });
+      await call('set_reunion_founders', {
+        reunion_id: reunionId,
+        ids: [...chosen.keys()],
+        expected
+      });
       await onSave();
     }
   );

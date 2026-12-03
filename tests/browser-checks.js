@@ -284,7 +284,7 @@ async function main() {
   viewport.title = 'Responsive checks';
   viewport.style.cssText = 'display:block;border:0;width:390px;height:760px';
   const uiKey = 'qa-ui-' + crypto.randomUUID();
-  viewport.src = 'qa-app.html?store=' + encodeURIComponent(uiKey);
+  viewport.src = 'qa-app.html?store=' + encodeURIComponent(uiKey) + '#reunion';
   document.body.append(viewport);
   const until = async (predicate) => {
     for (let i = 0; i < 180; i++) {
@@ -335,7 +335,9 @@ async function main() {
       win.getComputedStyle(sub.querySelector('.workspace')).display === 'grid',
     '1160 px desktop layout displays sidebar, canvas and record together'
   );
-  sub.querySelector('.top-tabs [data-tab=reunion]').click();
+  sub.querySelector('.top-tabs [data-tab=reunions]').click();
+  await until(() => sub.querySelector('#folder-page [data-open-folder=original]'));
+  sub.querySelector('#folder-page [data-open-folder=original]').click();
   await until(() => sub.querySelector('#stats')?.textContent.includes('6 descendants'));
   sub.querySelector('[data-founder=p08]').click();
   await until(
