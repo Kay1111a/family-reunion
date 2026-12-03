@@ -15,6 +15,8 @@ Family Reunion is an offline-capable web and Windows app for following a generat
 
 **Search** accepts names, years, places and occupations. Choose a result to open its family and center the person. The sidebar and person record adapt to the screen width. The theme control changes the surrounding workspace while ancestry colors stay consistent.
 
+Select a person to open their record. **Edit person** lets you change details, correct a parent, child, or spouse relationship, or choose **Unlink**. Save changes to apply the edits. **Delete person** asks for confirmation and removes that person and their links throughout the archive. Their relatives keep their own records. Deleting a starting sibling also removes their reunion branch. Their descendants remain available in **Whole family** and **Search**.
+
 Use **About the sample archive** in the directory to remove the fictional records when you are ready. The dialog explains which records it will remove.
 
 ## Images, workbooks and storage
@@ -55,4 +57,4 @@ Copy the resulting kinfolk_core.wasm to dist/vendor/kinfolk-core.wasm after chan
 
 The Rust tests cover sibling rosters, branches with changed surnames, shared descendants, transactional edits, genealogy, membership scope, independent surname lineages, stable roots, cycle rollback, durable storage, native commands, and large imports. Browser checks use an isolated database, generate PNG, SVG and XLSX files, verify image pixels, and exercise concurrent edits, mobile, tablet and desktop layouts. The included pan-and-zoom benchmark renders 576 portrait cards and reports both display cadence and renderer time.
 
-To run those checks locally, execute python scripts/prepare-browser-checks.py, serve dist and open /qa.html. Remove the temporary test routes with python scripts/prepare-browser-checks.py --clean.
+To run those checks locally, execute python scripts/prepare-browser-checks.py, serve dist and open /qa.html. Open /qa-person-crud.html for the isolated two-window record editing and deletion checks. Remove the temporary test routes with python scripts/prepare-browser-checks.py --clean.

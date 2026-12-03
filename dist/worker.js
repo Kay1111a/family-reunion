@@ -11,6 +11,8 @@ let store,
 const writes = new Set([
   'initialize',
   'save_person',
+  'update_person',
+  'delete_person',
   'set_reunion_founders',
   'add_relationship',
   'create_family',

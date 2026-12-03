@@ -118,24 +118,36 @@ fn upsert_person(db: &dyn Database, p: &Value) -> Result<Value> {
         &[pid.clone(),json!(given),json!(surname),json!(gender),json!(born),json!(died),json!(deceased as u8),json!(place),json!(occupation),json!(biography),json!(photo(&p["photo"])?),json!(search)])?;
     Ok(pid)
 }
-fn relate(db: &dyn Database, r: &Value) -> Result<()> {
-    let (mut a, mut b) = (string(r, "a"), string(r, "b"));
-    let kind = string(r, "kind");
+// Bind every person-facing link in the same order as the relationship primary key.
+fn relationship_key(kind: &str, a: &Value, b: &Value) -> Result<[Value; 3]> {
+    let (mut a, mut b) = (
+        a.as_str().unwrap_or_default().trim(),
+        b.as_str().unwrap_or_default().trim(),
+    );
     if a.is_empty() || b.is_empty() || a == b {
         return Err("Choose two different people.".into());
     }
-    match kind.as_str() {
-        "spouse" => {
-            if a > b {
-                std::mem::swap(&mut a, &mut b);
-            }
-        }
-        "parent" => {}
+    match kind {
+        "spouse" if a > b => std::mem::swap(&mut a, &mut b),
+        "parent" | "spouse" => {}
         _ => return Err("Choose a parent or spouse relationship.".into()),
     }
+    Ok([json!(kind), json!(a), json!(b)])
+}
+fn person_link(person: &Value, link: &Value) -> Result<[Value; 3]> {
+    let other = &link["id"];
+    match link["type"].as_str() {
+        Some("parent") => relationship_key("parent", other, person),
+        Some("child") => relationship_key("parent", person, other),
+        Some("spouse") => relationship_key("spouse", person, other),
+        _ => Err("Choose a parent, child, or spouse.".into()),
+    }
+}
+const INSERT_LINK: &str = "INSERT OR IGNORE INTO relationships(kind,a,b) VALUES(?,?,?)";
+fn relate(db: &dyn Database, r: &Value) -> Result<()> {
     db.sql(
-        "INSERT OR IGNORE INTO relationships(kind,a,b) VALUES(?,?,?)",
-        &[json!(kind), json!(a), json!(b)],
+        INSERT_LINK,
+        &relationship_key(&string(r, "kind"), &r["a"], &r["b"])?,
     )?;
     Ok(())
 }
@@ -215,13 +227,19 @@ fn whole(db: &dyn Database, p: &Value) -> Result<Value> {
     let clusters = families(db)?;
     let total = stats(db)?;
     let compact = p["compact"] == true && total["people"].as_i64().unwrap_or(0) > 300;
-    let focus = if p["focus_id"].is_string() {
-        p["focus_id"].clone()
+    let loose=first(db,"SELECT COUNT(*) AS n,COUNT(DISTINCT generation) AS g FROM persons WHERE home_group IS NULL",&[])?;
+    let has_ungrouped = loose["n"].as_i64().unwrap_or(0) > 0;
+    let requested = &p["focus_id"];
+    let focus = if clusters.iter().any(|g| g["id"] == *requested)
+        || (requested == "__ungrouped" && has_ungrouped)
+    {
+        requested.clone()
+    } else if let Some(group) = clusters.first() {
+        group["id"].clone()
+    } else if has_ungrouped {
+        json!("__ungrouped")
     } else {
-        clusters
-            .first()
-            .map(|g| g["id"].clone())
-            .unwrap_or(Value::Null)
+        Value::Null
     };
     let filter = "p.home_group IS ? OR (p.home_group IS NULL AND ?='__ungrouped')";
     let condition = if compact {
@@ -244,7 +262,6 @@ fn whole(db: &dyn Database, p: &Value) -> Result<Value> {
         db.sql("SELECT * FROM relationships ORDER BY kind,a,b", &[])?
     };
     let bridges=db.sql("SELECT COALESCE(x.home_group,'__ungrouped') AS ga,COALESCE(y.home_group,'__ungrouped') AS gb,r.a,r.b FROM relationships r JOIN persons x ON x.id=r.a JOIN persons y ON y.id=r.b WHERE r.kind='spouse' AND x.home_group IS NOT y.home_group",&[])?;
-    let loose=first(db,"SELECT COUNT(*) AS n,COUNT(DISTINCT generation) AS g FROM persons WHERE home_group IS NULL",&[])?;
     Ok(
         json!({"persons":persons,"relationships":relationships,"clusters":clusters,"bridges":bridges,"compact":compact,"focus_id":focus,"ungrouped":loose,"stats":total}),
     )
@@ -387,22 +404,43 @@ fn execute(db: &dyn Database, cmd: &str, p: &Value) -> Result<Value> {
             let hits=db.sql(&format!("SELECT p.id,p.given,p.surname,p.gender,p.born,p.died,p.deceased,p.photo,p.place,p.occupation,p.home_group,g.name AS family FROM persons p LEFT JOIN family_groups g ON g.id=p.home_group {filter} ORDER BY p.surname,p.given,p.id LIMIT 75 OFFSET ?"),&args)?;
             Ok(json!({"persons":hits,"total":count}))
         }
-        "save_person" => {
+        "delete_person" => {
+            let pid = string(p, "id");
+            if pid.is_empty() {
+                return Err("Choose a person to delete.".into());
+            }
+            // Foreign keys remove only this person's links, memberships and roster entries.
+            let deleted = db.sql("DELETE FROM persons WHERE id=? RETURNING id", &[json!(pid)])?;
+            if !deleted.is_empty() {
+                grouping::rebuild(db)?;
+            }
+            Ok(Value::Null)
+        }
+        "save_person" | "update_person" => {
+            if cmd == "update_person"
+                && db
+                    .sql(
+                        "SELECT id FROM persons WHERE id=?",
+                        std::slice::from_ref(&p["id"]),
+                    )?
+                    .is_empty()
+            {
+                return Err(
+                    "This person has been deleted. Close the editor to refresh the tree.".into(),
+                );
+            }
             let saved = upsert_person(db, p)?;
             if group.is_string() {
                 write_member(db, group, &saved, p["role"].as_str().unwrap_or("member"))?;
             }
-            for link in p["links"].as_array().into_iter().flatten() {
-                let other = &link["id"];
-                let (a, b) = if link["type"] == "parent" {
-                    (other, &saved)
-                } else {
-                    (&saved, other)
-                };
-                relate(
-                    db,
-                    &json!({"a":a,"b":b,"kind":if link["type"]=="spouse"{"spouse"}else{"parent"}}),
+            for link in p["removed_links"].as_array().into_iter().flatten() {
+                db.sql(
+                    "DELETE FROM relationships WHERE kind=? AND a=? AND b=?",
+                    &person_link(&saved, link)?,
                 )?;
+            }
+            for link in p["links"].as_array().into_iter().flatten() {
+                db.sql(INSERT_LINK, &person_link(&saved, link)?)?;
             }
             if p["reunion_founder"] == true {
                 db.sql(
@@ -475,6 +513,8 @@ pub fn is_write(cmd: &str) -> bool {
         cmd,
         "initialize"
             | "save_person"
+            | "update_person"
+            | "delete_person"
             | "set_reunion_founders"
             | "add_relationship"
             | "create_family"
@@ -492,7 +532,10 @@ pub fn command(db: &dyn Database, cmd: &str, p: &Value) -> Result<Value> {
     let write = is_write(cmd);
     db.sql(if write { "BEGIN IMMEDIATE" } else { "BEGIN" }, &[])?;
     let result = execute(db, cmd, p).and_then(|v| {
-        if matches!(cmd, "add_relationship" | "save_person" | "import_workbook") {
+        if matches!(
+            cmd,
+            "add_relationship" | "save_person" | "update_person" | "import_workbook"
+        ) {
             reunion::validate(db)?;
         }
         if write && cmd != "initialize" && cmd != "save_preferences" {

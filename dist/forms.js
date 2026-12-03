@@ -107,7 +107,12 @@ function makeLookup(input, list, exclude) {
 }
 const pictureInput = (label) =>
   field(label, '<input type="file" name="picture" accept="image/jpeg,image/png,image/webp">', true);
-export function personForm(person, group, onSave, { parent = null, founder = false } = {}) {
+export function personForm(
+  person,
+  group,
+  onSave,
+  { parent = null, founder = false, relatives = [] } = {}
+) {
   const p = person || {},
     gender = p.gender || 'other';
   const controls =
@@ -168,37 +173,60 @@ export function personForm(person, group, onSave, { parent = null, founder = fal
         ...Object.fromEntries(fd),
         photo: (await reducedPhoto(fd.get('picture'))) || p.photo || '',
         deceased: fd.has('deceased'),
-        links: linked
-          .filter((l) => l.node.isConnected)
-          .map((l) => ({ id: l.id(), type: l.node.querySelector('select').value }))
+        links: [],
+        removed_links: []
       };
+      for (const { node, original, getId } of linked) {
+        const type = node.querySelector('select').value;
+        if (original && (!node.isConnected || type !== original.type))
+          payload.removed_links.push(original);
+        if (node.isConnected && type !== original?.type) payload.links.push({ id: getId(), type });
+      }
       if (parent) payload.links.push({ id: parent.id, type: 'parent' });
       if (founder) payload.reunion_founder = true;
       delete payload.picture;
       if (p.id) payload.id = p.id;
       if (!p.id && group) payload.group_id = group.id;
-      const saved = await call('save_person', payload);
+      const saved = await call(person ? 'update_person' : 'save_person', payload);
       await onSave(saved.id);
     }
   );
-  inner.querySelector('#link-person').onclick = () => {
+  function addRelationshipRow(relative) {
     const node = document.createElement('div');
     node.className = 'lookup-row';
     const index = linked.length;
+    const label = relative ? fullName(relative) + (relative.born ? ' · ' + relative.born : '') : '';
+    const target = relative
+      ? '<span class="linked-name">' + esc(label) + '</span>'
+      : '<input list="matches-' +
+        index +
+        '" placeholder="Find a person…" aria-label="Find relative" required><datalist id="matches-' +
+        index +
+        '"></datalist>';
     node.innerHTML =
-      '<select aria-label="Relationship to this person"><option value="parent">Parent</option><option value="spouse">Spouse</option><option value="child">Child</option></select><input list="matches-' +
-      index +
-      '" placeholder="Find a person…" aria-label="Find relative" required><datalist id="matches-' +
-      index +
-      '"></datalist><button type="button" aria-label="Remove relationship row">' +
-      icon('x', 15) +
+      '<select aria-label="' +
+      esc(relative ? 'Relationship of ' + label : 'Relationship to this person') +
+      '"><option value="parent">Parent</option><option value="spouse">Spouse</option><option value="child">Child</option></select>' +
+      target +
+      '<button type="button" class="soft-button danger" aria-label="' +
+      esc(relative ? 'Unlink ' + label : 'Remove relationship row') +
+      '">' +
+      (relative ? 'Unlink' : icon('x', 15)) +
       '</button>';
     inner.querySelector('#link-rows').append(node);
     node.querySelector('button').onclick = () => node.remove();
-    const el = node.querySelector('input');
-    linked.push({ node, id: makeLookup(el, node.querySelector('datalist'), p.id) });
-    el.focus();
-  };
+    if (relative) {
+      const original = { id: relative.id, type: relative.relation.toLowerCase() };
+      node.querySelector('select').value = original.type;
+      linked.push({ node, original, getId: () => relative.id });
+    } else {
+      const el = node.querySelector('input');
+      linked.push({ node, getId: makeLookup(el, node.querySelector('datalist'), p.id) });
+      el.focus();
+    }
+  }
+  for (const relative of relatives) addRelationshipRow(relative);
+  inner.querySelector('#link-person').onclick = () => addRelationshipRow(null);
 }
 export function groupForm(group, onSave) {
   const g = group || {};

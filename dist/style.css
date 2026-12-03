@@ -826,6 +826,23 @@ input[type='checkbox'] {
   font-size: 11px;
   font-weight: 650;
 }
+.record-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 12px;
+}
+.record-actions .btn {
+  padding: 6px 9px;
+}
+.lookup-row .linked-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+[data-theme='dark'] .danger {
+  color: #efa49a;
+}
 .edit-record {
   width: 100%;
   margin-top: 12px;

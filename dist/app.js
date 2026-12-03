@@ -512,6 +512,10 @@ function renderDetails() {
         esc(groupName(state.meta.families.find((g) => g.id === home.id) || home)) +
         '</button>'
       : '') +
+    '<div class="record-actions">' +
+    button('edit-person', 'Edit person', 'edit') +
+    button('delete-person', 'Delete person', 'trash', 'btn danger') +
+    '</div>' +
     '<dl class="facts">' +
     facts
       .map(
@@ -550,7 +554,6 @@ function renderDetails() {
     (p.bio
       ? '<details class="biography"><summary>Biography</summary><p>' + esc(p.bio) + '</p></details>'
       : '') +
-    button('edit-person', 'Edit person', 'edit', 'btn edit-record') +
     (state.tab === 'reunion' && !state.data?.persons.find((x) => x.id === p.id)?.partner_only
       ? button('add-child', 'Add child', 'plus', 'btn edit-record')
       : '');
@@ -597,6 +600,10 @@ async function go(tab, group = null, force = false, settings = {}) {
   const epoch = ++state.epoch;
   closeSide();
   if (small.matches) closeDetail(false);
+  if (tab === 'families' && group && !state.meta.families.some((g) => g.id === group)) {
+    tab = 'whole';
+    group = null;
+  }
   state.tab = tab;
   if (tab === 'families') {
     const wanted = group || state.lastGroup;
@@ -614,6 +621,10 @@ async function go(tab, group = null, force = false, settings = {}) {
   nav();
   head();
   if (tab === 'search') {
+    state.detailEpoch++;
+    state.selected = null;
+    state.detail = null;
+    renderDetails();
     await searchPage();
     return;
   }
@@ -814,11 +825,38 @@ const actions = {
     });
   },
   'edit-person'() {
-    if (state.detail)
-      personForm(state.detail.person, null, async (id) => {
-        await refresh(id, true);
-        toast('Person updated.');
-      });
+    const detail = state.detail;
+    if (detail)
+      personForm(
+        detail.person,
+        null,
+        async (id) => {
+          await refresh(id, true);
+          toast('Person updated.');
+        },
+        { relatives: detail.relatives }
+      );
+  },
+  'delete-person'() {
+    const person = state.detail?.person;
+    if (!person) return;
+    let message =
+      'This removes their record, family memberships, and relationship links. Their relatives keep their own records.';
+    if (state.founders.some((f) => f.id === person.id))
+      message +=
+        ' This starting sibling’s reunion branch will close. Descendants remain in the whole family tree.';
+    confirmForm('Delete ' + fullName(person) + '?', message, 'Delete person', async () => {
+      await call('delete_person', { id: person.id });
+      for (const folded of state.folds.values()) folded.delete(person.id);
+      if (state.detail?.person.id === person.id) {
+        state.detailEpoch++;
+        state.detail = null;
+        state.selected = null;
+        renderDetails();
+      }
+      await refresh();
+      toast(fullName(person) + ' deleted.');
+    });
   },
   'new-family'() {
     groupForm(null, async (id) => {

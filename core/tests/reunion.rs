@@ -113,3 +113,25 @@ fn replace_roster_add_child_and_protect_atomic_edits() {
     run(&d, "initialize", json!({}));
     assert_eq!(run(&d, "get_reunion_founders", json!({})), json!([]));
 }
+
+#[test]
+fn deleting_a_starting_sibling_retains_descendants_in_the_archive() {
+    let d = archive();
+    run(&d, "delete_person", json!({"id":"p08"}));
+    let roster = run(&d, "get_reunion_founders", json!({}));
+    assert_eq!(roster.as_array().unwrap().len(), 1);
+    assert_eq!(roster[0]["id"], "p05");
+    let reunion = run(&d, "get_reunion_tree", json!({}));
+    assert!(!ids(&reunion).contains("p13"));
+    let whole = run(&d, "get_whole_tree", json!({}));
+    assert!(ids(&whole).contains("p13") && ids(&whole).contains("p14"));
+    assert!(command(&d, "get_reunion_tree", &json!({"founder_id":"p08"})).is_err());
+    run(&d, "delete_person", json!({"id":"p05"}));
+    assert_eq!(run(&d, "get_reunion_tree", json!({}))["persons"], json!([]));
+    assert!(
+        run(&d, "archive", json!({}))["stats"]["people"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
+}

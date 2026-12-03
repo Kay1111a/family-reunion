@@ -111,6 +111,7 @@ pub fn rebuild(db: &dyn Database) -> Result<()> {
     components.sort_by_key(|members| !members.iter().any(|&i| prior_roots.contains(&ids[i])));
     db.sql("DELETE FROM lineage", &[])?;
     let mut used = BTreeSet::new();
+    let mut reserved: BTreeSet<_> = old.iter().map(|g| string(g, "id")).collect();
     for members in components {
         let &root = members
             .iter()
@@ -156,7 +157,16 @@ pub fn rebuild(db: &dyn Database) -> Result<()> {
         if prior.is_none() && members.iter().any(|&i| suppressed.contains(&ids[i])) {
             continue;
         }
-        let gid = prior.unwrap_or_else(|| format!("line-{}", &ids[root]));
+        let gid = prior.unwrap_or_else(|| {
+            let base = format!("line-{}", ids[root]);
+            let mut candidate = base.clone();
+            let mut suffix = 2;
+            while !reserved.insert(candidate.clone()) {
+                candidate = format!("{base}-{suffix}");
+                suffix += 1;
+            }
+            candidate
+        });
         let name = &people[root]["surname"];
         db.sql("INSERT INTO family_groups(id,name,mode,root_id) VALUES(?,?,'auto',?) ON CONFLICT(id) DO UPDATE SET root_id=excluded.root_id,name=CASE WHEN name_locked=0 THEN excluded.name ELSE name END",&[json!(gid),name.clone(),json!(ids[root])])?;
         for &i in &members {

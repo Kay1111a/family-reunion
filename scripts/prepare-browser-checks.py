@@ -4,7 +4,7 @@ import shutil
 import sys
 root=Path(__file__).resolve().parents[1]
 dest=root/'dist'
-names=['qa.html','qa-run.js','qa-worker.js','qa-baseline.html','qa-frames.html','qa-frames.js','qa-app.html','qa-app.js','qa-forms.js','qa-api.js']
+names=['qa.html','qa-run.js','qa-worker.js','qa-baseline.html','qa-frames.html','qa-frames.js','qa-app.html','qa-app.js','qa-forms.js','qa-api.js','qa-person-crud.html','qa-person-crud.js']
 if '--clean' in sys.argv:
     for name in names:(dest/name).unlink(missing_ok=True)
 else:
@@ -22,3 +22,6 @@ else:
 
     (dest/'qa-frames.html').write_text((root/'tests/browser-checks.html').read_text().replace('qa-run.js','qa-frames.js').replace('Family Reunion verification','Foreground frame benchmark'))
     shutil.copyfile(root/'tests/frame-benchmark.js',dest/'qa-frames.js')
+
+    (dest/'qa-person-crud.html').write_text('<!doctype html><meta charset="utf-8"><title>Person records verification</title><h1>Person records verification</h1><pre id="results" role="status"></pre><script type="module" src="qa-person-crud.js"></script>')
+    shutil.copyfile(root/'tests/person-crud.js',dest/'qa-person-crud.js')

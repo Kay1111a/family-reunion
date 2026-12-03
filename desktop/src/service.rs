@@ -173,7 +173,23 @@ mod tests {
             r#"{"cmd":"create_family","payload":{"name":"Desktop test"}}"#,
         );
         assert!(result.contains("Desktop test"));
+        let api = |body| request(&endpoint, "POST", "/api", &endpoint.key, body);
+        assert!(api(r#"{"cmd":"save_person","payload":{"id":"native-guest","given":"Guest","surname":"North","gender":"other"}}"#).contains("native-guest"));
+        assert!(api(r#"{"cmd":"update_person","payload":{"id":"native-guest","given":"Edited","surname":"North","gender":"other"}}"#).contains("native-guest"));
+        assert!(api(r#"{"cmd":"get_person","payload":{"id":"native-guest"}}"#).contains("Edited"));
+        assert!(
+            api(r#"{"cmd":"delete_person","payload":{"id":"native-guest"}}"#)
+                .contains(r#"{"value":null}"#)
+        );
         let next = start(&file).unwrap();
+        assert!(request(
+            &next,
+            "POST",
+            "/api",
+            &next.key,
+            r#"{"cmd":"get_person","payload":{"id":"native-guest"}}"#
+        )
+        .contains("Record could not be found"));
         assert!(request(
             &next,
             "POST",
