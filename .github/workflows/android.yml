@@ -28,8 +28,18 @@ jobs:
           image='system-images;android-34;google_apis;x86_64'
           sdkmanager "$image" > "$RUNNER_TEMP/sdk.log"
           echo no | avdmanager create avd --force --name reunion --package "$image"
-          "$ANDROID_HOME/emulator/emulator" -avd reunion -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -cores 2 -memory 2048 > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          timeout 300 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 3; done'
+          avd_config="$HOME/.android/avd/reunion.avd/config.ini"
+          sed -i '/^disk\.dataPartition\.size[[:space:]]*=/d' "$avd_config"
+          echo 'disk.dataPartition.size=2048M' >> "$avd_config"
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd reunion -port 5554 -partition-size 2048 -no-window -no-audio -no-metrics -no-snapshot -no-boot-anim -gpu swiftshader_indirect -cores 2 -memory 2048 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          for attempt in {1..90}; do
+            kill -0 "$emulator_pid" || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+            if timeout 4 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | grep -q 1; then break; fi
+            sleep 3
+          done
+          timeout 8 adb -s emulator-5554 shell getprop sys.boot_completed | grep -q 1
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
       - name: Install the release and exercise its folders offline
@@ -38,5 +48,5 @@ jobs:
         if: failure()
         run: |
           tail -25 "$RUNNER_TEMP/emulator.log" || true
-          adb shell dumpsys activity activities | grep mResumedActivity || true
-          adb logcat -d -s 'chromium:E' 'AndroidRuntime:E' | tail -50 || true
+          timeout 8 adb shell dumpsys activity activities | grep mResumedActivity || true
+          timeout 8 adb logcat -d -s 'chromium:I' 'AndroidRuntime:E' | tail -50 || true
