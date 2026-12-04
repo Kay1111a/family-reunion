@@ -1,6 +1,7 @@
 // All tree commands run here on both platforms. The WASM host provides SQLite
 // statements and persistence; the native application uses the same schema.
 pub mod db;
+mod exchange;
 mod folders;
 mod grouping;
 mod reunion;
@@ -386,6 +387,9 @@ fn execute(db: &dyn Database, cmd: &str, p: &Value) -> Result<Value> {
             Ok(Value::Null)
         }
         "set_reunion_founders" => reunion::replace(db, p),
+        "get_gedcom_tree" => exchange::export_tree(db),
+        "import_gedcom" => exchange::import_tree(db, p),
+        "relationship_path" => exchange::connection(db, p),
         "get_whole_tree" => whole(db, p),
         "get_family_tree" => family_tree(db, group),
         "get_person" => member_detail(db, &p["id"]),
@@ -540,6 +544,7 @@ pub fn is_write(cmd: &str) -> bool {
             | "remove_sample"
             | "save_preferences"
             | "import_workbook"
+            | "import_gedcom"
     )
 }
 
@@ -549,7 +554,11 @@ pub fn command(db: &dyn Database, cmd: &str, p: &Value) -> Result<Value> {
     let result = execute(db, cmd, p).and_then(|v| {
         if matches!(
             cmd,
-            "add_relationship" | "save_person" | "update_person" | "import_workbook"
+            "add_relationship"
+                | "save_person"
+                | "update_person"
+                | "import_workbook"
+                | "import_gedcom"
         ) {
             reunion::validate(db)?;
         }

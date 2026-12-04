@@ -43,4 +43,8 @@ CREATE TABLE IF NOT EXISTS reunion_groups (
  reunion_id TEXT NOT NULL REFERENCES reunion_folders(id) ON DELETE CASCADE,
  group_id TEXT NOT NULL REFERENCES family_groups(id) ON DELETE CASCADE, PRIMARY KEY(reunion_id,group_id)
 );
+CREATE TABLE IF NOT EXISTS gedcom_import_people (
+ digest TEXT NOT NULL, person_id TEXT NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+ group_id TEXT REFERENCES family_groups(id) ON DELETE SET NULL, PRIMARY KEY(digest,person_id)
+);
 PRAGMA user_version=3;

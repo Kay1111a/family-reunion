@@ -1,0 +1,60 @@
+name: Web and Windows
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'dist/**'
+      - '.github/workflows/web-windows.yml'
+      - 'tests/web_windows.py'
+      - 'tests/gedcom.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare the WebView2 integration test
+        shell: pwsh
+        run: |
+          python -m pip install playwright==1.56.0
+          $runtime = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\EdgeWebView\Application'
+          if (!(Test-Path "$runtime\*\msedgewebview2.exe")) {
+            $installer = Join-Path $env:RUNNER_TEMP 'WebView2.exe'
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $installer
+            Start-Process $installer -ArgumentList '/silent','/install' -Wait
+          }
+      - name: Exercise the shipped Windows executable
+        run: python tests/web_windows.py --windows
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check GEDCOM interchange
+        run: node --test tests/gedcom.mjs
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist
+  publish:
+    needs: [web, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency: family-reunion-pages
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

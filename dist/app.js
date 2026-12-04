@@ -1,7 +1,7 @@
 import { call } from './api.js';
 import { icon, crest, brandMark } from './icons.js';
 import { esc } from './art.js';
-import { Tree } from './tree.js';
+import { Tree, download } from './tree.js';
 import { fullName, lifespan, initials } from './layout.js';
 import {
   personForm,
@@ -11,11 +11,14 @@ import {
   manageMembers,
   confirmForm,
   sampleForm,
-  importForm
+  importForm,
+  gedcomForm,
+  connectionForm
 } from './forms.js';
 import { exportWorkbook } from './workbook.js';
 const $ = (q) => document.querySelector(q),
   $$ = (q) => Array.from(document.querySelectorAll(q));
+const webOrWindows = !window.familyReunionAndroid;
 const tabs = [
   ['reunions', 'folder', 'Reunions'],
   ['whole', 'network', 'Whole family'],
@@ -278,12 +281,20 @@ function nav() {
         .join('');
   $('#sample-button').hidden = !state.meta.stats.sample_count;
 }
+function gedcomMenu() {
+  return menu(
+    icon('sheet', 15) + '<span>GEDCOM</span>' + icon('down', 12),
+    item('import-gedcom', 'Import a GEDCOM file', 'upload') +
+      item('export-gedcom', 'Export whole archive', 'download'),
+    'btn'
+  );
+}
 function renderFolderHome() {
   const count = state.folders.length;
   $('#title').textContent = 'Reunions';
   $('#stats').innerHTML =
     '<span>' + icon('folder', 14) + plural(count, 'reunion folder') + '</span>';
-  $('#heading-actions').innerHTML = '';
+  $('#heading-actions').innerHTML = webOrWindows ? gedcomMenu() : '';
   $('#family-kicker').hidden = true;
   $('#family-tools').hidden = true;
   $('#map-panel').hidden = true;
@@ -437,6 +448,8 @@ function head() {
         item('export-svg', 'SVG vector', 'vector') + item('export-png', 'PNG image', 'picture'),
         'btn heading-export'
       );
+  if (webOrWindows && state.tab === 'whole')
+    $('#heading-actions').insertAdjacentHTML('afterbegin', gedcomMenu());
   $('#map-panel').hidden = search;
   $('#search-page').hidden = !search;
   $('#family-tools').hidden = !family && !reunion;
@@ -646,6 +659,18 @@ function renderDetails() {
     button('edit-person', 'Edit person', 'edit') +
     button('delete-person', 'Delete person', 'trash', 'btn danger') +
     '</div>' +
+    (webOrWindows
+      ? '<div class="relative-tools">' +
+        menu(
+          icon('plus', 15) + '<span>Add relative</span>' + icon('down', 12),
+          item('add-parent', 'Parent', 'people') +
+            item('add-partner', 'Partner', 'people') +
+            item('add-child', 'Child', 'people') +
+            item('add-sibling', 'Sibling', 'people')
+        ) +
+        button('connection', 'Find connection', 'network') +
+        '</div>'
+      : '') +
     '<dl class="facts">' +
     facts
       .map(
@@ -684,7 +709,9 @@ function renderDetails() {
     (p.bio
       ? '<details class="biography"><summary>Biography</summary><p>' + esc(p.bio) + '</p></details>'
       : '') +
-    (state.tab === 'reunion' && !state.data?.persons.find((x) => x.id === p.id)?.partner_only
+    (!webOrWindows &&
+    state.tab === 'reunion' &&
+    !state.data?.persons.find((x) => x.id === p.id)?.partner_only
       ? button('add-child', 'Add child', 'plus', 'btn edit-record')
       : '');
 }
@@ -941,7 +968,82 @@ async function saveFolder(id, edited) {
   signal();
   toast(edited ? 'Reunion folder updated.' : 'Reunion folder created.');
 }
+function addRelative(role) {
+  const detail = state.detail;
+  if (!detail) return;
+  const anchor = detail.person,
+    sharedParents = detail.relatives.filter((r) => r.relation === 'Parent');
+  const founder =
+    role === 'sibling' && state.tab === 'reunion' && state.founders.some((p) => p.id === anchor.id);
+  if (role === 'sibling' && !founder && !sharedParents.length) {
+    confirmForm(
+      'Add a shared parent first',
+      'A sibling is linked through a shared parent. Add a parent for ' +
+        fullName(anchor) +
+        ', then add the sibling from this record.',
+      'Add parent',
+      async () => addRelative('parent')
+    );
+    return;
+  }
+  const context = { title: 'Add a ' + role + ' of ' + fullName(anchor) };
+  if (role === 'sibling') {
+    context.sharedParents = sharedParents;
+    if (founder)
+      context.note = 'This person will also be a starting sibling in ' + currentFolder().name + '.';
+  } else {
+    context.link = {
+      id: anchor.id,
+      type: { parent: 'child', child: 'parent', partner: 'spouse' }[role]
+    };
+  }
+  personForm(
+    null,
+    state.tab === 'families' ? currentGroup() : null,
+    async (id) => {
+      folds().clear();
+      if (founder && state.reunionBranch) {
+        await metadata();
+        await go('reunion', null, true, { pick: id, open: true, center: true });
+        signal();
+      } else await refresh(id, true);
+      if (state.selected !== id) await jump(id);
+      else tree.center(id, true);
+      toast(role[0].toUpperCase() + role.slice(1) + ' added.');
+    },
+    { context, founder, reunionId: state.folderId }
+  );
+}
 const actions = {
+  'add-parent': () => addRelative('parent'),
+  'add-partner': () => addRelative('partner'),
+  'add-sibling': () => addRelative('sibling'),
+  connection() {
+    if (state.detail) connectionForm(state.detail.person, jump);
+  },
+  'import-gedcom'() {
+    gedcomForm(async (result) => {
+      await metadata();
+      if (result.group_id) await go('families', result.group_id, true);
+      else await go('whole', null, true);
+      signal();
+      toast(
+        result.already_imported
+          ? 'This file was already imported.'
+          : plural(result.count, 'person').replace(/persons$/, 'people') + ' imported.'
+      );
+    });
+  },
+  async 'export-gedcom'() {
+    const { writeGedcom } = await import('./gedcom.js');
+    const archive = await call('get_gedcom_tree');
+    if (!archive.persons.length) return toast('Add a person before exporting the archive.');
+    await download(
+      new Blob([writeGedcom(archive)], { type: 'application/octet-stream' }),
+      'Family-Reunion.ged'
+    );
+    toast('GEDCOM export ready.');
+  },
   'create-folder'() {
     reunionFolderForm(null, state.meta.families, (id) => saveFolder(id, false));
   },
@@ -989,6 +1091,7 @@ const actions = {
     );
   },
   'add-child'() {
+    if (webOrWindows) return addRelative('child');
     const parent = state.detail?.person;
     if (!parent) return;
     personForm(

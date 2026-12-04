@@ -1713,3 +1713,30 @@ dialog::backdrop {
     width: 100%;
   }
 }
+
+#heading-actions, .relative-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.relative-tools { margin: 8px 0 4px; }
+.relative-tools .btn { padding: 6px 9px; }
+.relative-tools .pop { left: 0; right: auto; }
+.parent-choices { border: 1px solid var(--edge); border-radius: 8px; padding: 8px 12px; }
+.parent-choices label { display: block; margin: 5px 0; }
+.ged-preview, #connection-result:not(:empty) {
+  margin: 16px 0; padding: 12px 14px; background: var(--tone); color: var(--ink); border-radius: 8px;
+}
+.ged-preview span, .connection-matches small, .connection-path small { display: block; color: var(--muted); }
+.connection-matches { display: grid; margin: 6px 0 12px; max-height: 220px; overflow-y: auto; }
+.connection-matches button { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--edge); }
+.connection-matches button:hover, .connection-matches button:focus-visible { background: var(--active); }
+.path-heading { margin: 0 0 12px; font: 600 14px var(--sans); }
+.connection-path { margin: 0 0 0 8px; padding: 0; list-style: none; }
+.connection-path li { position: relative; border-left: 2px solid var(--gold); padding: 0 0 10px 16px; }
+.connection-path li:last-child { padding-bottom: 0; border-color: transparent; }
+.connection-path li::before {
+  content: ''; position: absolute; left: -5px; top: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
+}
+.connection-path button { text-decoration: underline; text-underline-offset: 3px; color: var(--ink); text-align: left; }

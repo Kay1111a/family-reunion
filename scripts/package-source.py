@@ -6,7 +6,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 target = Path(sys.argv[1]).resolve()
 target.parent.mkdir(parents=True, exist_ok=True)
-top_files = {"README.md", "Cargo.toml", "Cargo.lock", ".github/workflows/android.yml"}
+top_files = {"README.md", "Cargo.toml", "Cargo.lock", ".github/workflows/android.yml", ".github/workflows/web-windows.yml"}
 trees = {"core","desktop","launcher","dist","scripts","tests","android"}
 with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=8) as archive:
     for path in sorted(root.rglob("*")):

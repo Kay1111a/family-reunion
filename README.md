@@ -2,6 +2,8 @@
 
 Family Reunion is an offline family archive for Android, Windows and the web. Each gathering can follow a different group of brothers and sisters through their descendants. Its fictional sample starts with Andrés and Clara Santos. It includes sixteen people in the full archive. The sample sibling tree follows eight of them across four generations, including the Flores and Garcia lines.
 
+[Open the web app](https://kay1111a.github.io/family-reunion/) · [Download for Windows](https://kay1111a.github.io/family-reunion/downloads/Family-Reunion.exe)
+
 ## Organize reunions
 
 Open **Reunions → New folder**, enter a name and a reunion type, and select any participating family groups. You can enter your own type, such as a cousins’ gathering or a clan homecoming. A folder can start empty.
@@ -14,7 +16,7 @@ Use **Folder settings → Edit folder** to rename the gathering, change its type
 
 1. Open a reunion folder and choose **Sibling branches**. The starting siblings appear together in the top row, ordered by birth year. Children, grandchildren and later generations appear below. Select a sibling in the directory or click a branch heading to follow just that sibling. **All branches** restores the full reunion.
 2. To use your own family, open **About the sample archive** and remove the fictional records. Use **Add starting sibling** for each brother and sister. **Choose siblings** selects people you already entered. Their parents do not need records.
-3. Select any sibling or descendant, then choose **Add child** in their person record. Each child can have a different surname. Repeat for grandchildren and later generations. Use **Show spouses** to include partners. A shared descendant appears once in the overview and can be found through either parent’s branch.
+3. Select any sibling or descendant, then choose **Add relative → Child** in their person record on web or Windows, or **Add child** on Android. Each child can have a different surname. Repeat for grandchildren and later generations. Use **Show spouses** to include partners. A shared descendant appears once in the overview and can be found through either parent’s branch.
 4. Choose **Export tree** for a PNG or SVG of the reunion or opened branch. **Whole family**, **Families** and **Search** give access to the wider archive.
 
 **Whole family** shows each person once. Click a canopy to open its family. Gold double lines join spouses, and curved branches connect their children at the marriage midpoint. A badge above a parent folds their descendants and displays the number hidden. Use the wheel or pinch to zoom, drag to pan, and choose Fit to restore the overview. With the canvas focused, arrow keys select people, Space folds the selected branch, and Home fits the tree.
@@ -26,6 +28,16 @@ Use **Folder settings → Edit folder** to rename the gathering, change its type
 Select a person to open their record. **Edit person** lets you change details, correct a parent, child, or spouse relationship, or choose **Unlink**. Save changes to apply the edits. **Delete person** asks for confirmation and removes that person and their links throughout the archive. Their relatives keep their own records. Deleting a starting sibling also removes their reunion branch. Their descendants remain available in **Whole family** and **Search**.
 
 Use **About the sample archive** in the directory to remove the fictional records when you are ready. The dialog explains which records it will remove.
+
+## Relatives and GEDCOM on web and Windows
+
+Select a person and open **Add relative** to add a parent, partner, child or sibling. When adding a sibling, choose the parent or parents they share. You can also add a starting sibling inside a reunion folder before the parents are recorded. To link an existing person, use **Edit person → Add relationship**.
+
+**Find connection** shows the shortest chain to another person anywhere in the archive. Each step identifies the next person's relationship. Starting siblings listed together in a reunion are labeled with the folder name. Clear **Include partners** to trace a path through parents, children and starting siblings. Select a name in the result to open its record.
+
+On **Reunions** or **Whole family**, open **GEDCOM**. To bring in a Family Echo tree, download its GEDCOM file, choose **Import a GEDCOM file**, review the counts and confirm the family group name. The importer accepts UTF-8 GEDCOM 5.5 and 5.5.1. It creates separate people for each different file and recognizes a repeat of the same file. **Export whole archive** downloads one UTF-8 GEDCOM 5.5.1 file containing all recorded people and their parent and partner links.
+
+The transfer includes names, years, places, occupations and notes. Exact dates with a month or day and qualified dates are also kept as note text. A GEDCOM transfer omits photos, source citations, types of parentage, and reunion folders. Browser records are stored on the current browser profile and site address. The Windows application keeps its own local SQLite archive.
 
 ## Images, workbooks and storage
 

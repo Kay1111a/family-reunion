@@ -25,7 +25,8 @@ const writes = new Set([
   'remove_member',
   'remove_sample',
   'save_preferences',
-  'import_workbook'
+  'import_workbook',
+  'import_gedcom'
 ]);
 function idbRequest(request) {
   return new Promise((resolve, reject) => {

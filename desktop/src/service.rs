@@ -154,9 +154,7 @@ mod tests {
         std::fs::create_dir(&folder).unwrap();
         let file = folder.join("archive.sqlite3");
         let endpoint = start(&file).unwrap();
-        assert!(
-            request(&endpoint, "GET", "/", "", "").contains("Family Reunion · Sibling branches")
-        );
+        assert!(request(&endpoint, "GET", "/", "", "").contains("id=\"folder-page\""));
         assert!(request(
             &endpoint,
             "POST",
