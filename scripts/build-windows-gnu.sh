@@ -4,7 +4,9 @@ project=$(cd "$(dirname "$0")/.." && pwd)
 destination=$(realpath -m "$1")
 cd "$project"
 target=x86_64-pc-windows-gnu
-build_dir=$(cargo metadata --format-version 1 --no-deps | python3 -c 'import sys,json;print(json.load(sys.stdin)["target_directory"])')
+metadata=$(cargo metadata --locked --format-version 1 --no-deps)
+build_dir=$(python3 -c 'import sys,json; print(json.load(sys.stdin)["target_directory"])' <<< "$metadata")
+version=$(python3 -c 'import sys,json; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "kinfolk-atlas"))' <<< "$metadata")
 cargo build --locked --release --target wasm32-unknown-unknown -p kinfolk-core
 cp "$build_dir/wasm32-unknown-unknown/release/kinfolk_core.wasm" dist/vendor/kinfolk-core.wasm
 cargo build --locked --release --target "$target" -p kinfolk-atlas
@@ -16,5 +18,10 @@ KINFOLK_BUILD_ID=$(cat "$KINFOLK_GUI_EXE" "$KINFOLK_WEBVIEW_DLL" | sha256sum | c
 export KINFOLK_GUI_EXE KINFOLK_WEBVIEW_DLL KINFOLK_BUILD_ID
 mkdir -p "$(dirname "$destination")"
 cd launcher
-x86_64-w64-mingw32-windres app.rc -O coff -o "$build_dir/kinfolk-icon.o"
+numeric_version=${version%%[-+]*}
+cat > "$build_dir/reunion-version.h" <<EOF
+#define REUNION_VERSION_NUMERIC ${numeric_version//./,},0
+#define REUNION_VERSION_STRING "$version"
+EOF
+x86_64-w64-mingw32-windres -I "$build_dir" app.rc -O coff -o "$build_dir/kinfolk-icon.o"
 rustc --edition 2021 --target "$target" -C opt-level=s -C strip=symbols -C "link-arg=$build_dir/kinfolk-icon.o" main.rs -o "$destination"

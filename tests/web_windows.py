@@ -10,11 +10,14 @@ import subprocess
 import tempfile
 import threading
 import time
+import tomllib
 import urllib.request
 
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
+with (ROOT / "Cargo.toml").open("rb") as manifest:
+    VERSION = tomllib.load(manifest)["workspace"]["package"]["version"]
 FIXTURE = b"""0 HEAD
 1 SOUR ReunionTest
 1 GEDC
@@ -56,6 +59,11 @@ def native_window(pw, scratch):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
+    version_info = subprocess.check_output(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+         "$v = (Get-Item -LiteralPath 'dist/downloads/Family-Reunion.exe').VersionInfo; "
+         "$v.FileVersion; $v.ProductVersion"], cwd=ROOT, text=True).splitlines()
+    assert version_info == [VERSION, VERSION], version_info
     env = dict(os.environ, LOCALAPPDATA=str(scratch), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=
                "--remote-debugging-port=" + str(port))
     subprocess.run([str(ROOT / "dist/downloads/Family-Reunion.exe")], env=env, check=True, timeout=30)
@@ -100,6 +108,7 @@ def exercise(page, scratch):
         dialog.locator("#connection-matches button").filter(has_text=query).first.click()
 
     expect(page.locator("#folder-page")).to_be_visible()
+    expect(page.locator("#app-version")).to_have_text("Version " + VERSION)
     before = archive_call(page,"archive")["stats"]["people"]
     def preview():
         gedcom("import-gedcom")

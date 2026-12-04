@@ -280,6 +280,9 @@ function nav() {
         )
         .join('');
   $('#sample-button').hidden = !state.meta.stats.sample_count;
+  const version = $('#app-version');
+  version.hidden = !webOrWindows || !state.meta.version;
+  if (!version.hidden) version.textContent = 'Version ' + state.meta.version;
 }
 function gedcomMenu() {
   return menu(

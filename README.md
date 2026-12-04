@@ -2,7 +2,7 @@
 
 Family Reunion is an offline family archive for Android, Windows and the web. Each gathering can follow a different group of brothers and sisters through their descendants. Its fictional sample starts with Andrés and Clara Santos. It includes sixteen people in the full archive. The sample sibling tree follows eight of them across four generations, including the Flores and Garcia lines.
 
-[Open the web app](https://kay1111a.github.io/family-reunion/) · [Download for Windows](https://kay1111a.github.io/family-reunion/downloads/Family-Reunion.exe)
+[Open the web app](https://kay1111a.github.io/family-reunion/) · [Download the latest Windows release](https://github.com/Kay1111a/family-reunion/releases/latest/download/Family-Reunion.exe)
 
 ## Organize reunions
 
@@ -57,7 +57,7 @@ To build a signed APK from this checkout, install a JDK, Android SDK Platform 35
 
 ## Run or develop
 
-Open [Family-Reunion.exe](dist/downloads/Family-Reunion.exe) on a 64-bit Windows 10 or 11 PC with the Microsoft Edge WebView2 Runtime. The single download includes the app, its local assets, SQLite, and the WebView2 loader. Its runtime files are extracted under the user's local application data folder. The desktop UI connects to an authenticated loopback endpoint.
+Open [Family-Reunion.exe](https://github.com/Kay1111a/family-reunion/releases/latest/download/Family-Reunion.exe) on a 64-bit Windows 10 or 11 PC with the Microsoft Edge WebView2 Runtime. The single download includes the app, its local assets, SQLite, and the WebView2 loader. Its runtime files are extracted under the user's local application data folder. The desktop UI connects to an authenticated loopback endpoint.
 
 To run the included web build locally, use the project directory and open the URL printed by the server. Modern browsers allow Web Workers and WebAssembly on localhost and HTTPS.
 

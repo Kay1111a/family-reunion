@@ -358,7 +358,11 @@ fn execute(db: &dyn Database, cmd: &str, p: &Value) -> Result<Value> {
             initialize(db)?;
             Ok(Value::Null)
         }
-        "archive" => Ok(json!({"stats":stats(db)?,"families":families(db)?})),
+        "archive" => Ok(json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "stats": stats(db)?,
+            "families": families(db)?
+        })),
         "get_preferences" => Ok(db
             .sql("SELECT value FROM meta WHERE key='preferences'", &[])?
             .first()
