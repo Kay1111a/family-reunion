@@ -4,10 +4,11 @@ CREATE TABLE IF NOT EXISTS persons (
  gender TEXT NOT NULL CHECK(gender IN ('male','female','other')), born INTEGER, died INTEGER,
  deceased INTEGER NOT NULL DEFAULT 0, place TEXT NOT NULL DEFAULT '', occupation TEXT NOT NULL DEFAULT '',
  bio TEXT NOT NULL DEFAULT '', photo TEXT NOT NULL DEFAULT '', search_key TEXT NOT NULL DEFAULT '',
+ middle TEXT NOT NULL DEFAULT '', nickname TEXT NOT NULL DEFAULT '', sibling_order INTEGER CHECK(sibling_order>0),
  generation INTEGER NOT NULL DEFAULT 0, home_group TEXT
 );
 CREATE TABLE IF NOT EXISTS relationships (
- kind TEXT NOT NULL CHECK(kind IN ('parent','spouse')), a TEXT NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+ kind TEXT NOT NULL CHECK(kind IN ('parent','spouse','sibling','other')), a TEXT NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
  b TEXT NOT NULL REFERENCES persons(id) ON DELETE CASCADE, CHECK(a<>b), PRIMARY KEY(kind,a,b)
 );
 CREATE INDEX IF NOT EXISTS relationships_b ON relationships(b);
@@ -47,4 +48,3 @@ CREATE TABLE IF NOT EXISTS gedcom_import_people (
  digest TEXT NOT NULL, person_id TEXT NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
  group_id TEXT REFERENCES family_groups(id) ON DELETE SET NULL, PRIMARY KEY(digest,person_id)
 );
-PRAGMA user_version=3;

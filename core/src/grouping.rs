@@ -24,7 +24,7 @@ impl Sets {
     }
 }
 
-// Longest parent path on spouse components, falling back to the ancestry DAG if
+// Longest parent path on sibling and spouse components, falling back to the ancestry DAG if
 // a pedigree spans incompatible spouse generations.
 fn levels(edges: &[(usize, usize)], sets: &mut Sets, n: usize) -> Option<Vec<usize>> {
     let roots: Vec<_> = (0..n).map(|i| sets.root(i)).collect();
@@ -65,7 +65,7 @@ pub fn rebuild(db: &dyn Database) -> Result<()> {
         .map(|p| folded(&string(p, "surname")))
         .collect();
     let mut line = Sets::new(n);
-    let mut spouses = Sets::new(n);
+    let mut peers = Sets::new(n);
     let mut parents = Vec::new();
     let mut surname_parent = vec![false; n];
     for r in db.sql("SELECT * FROM relationships", &[])? {
@@ -73,19 +73,19 @@ pub fn rebuild(db: &dyn Database) -> Result<()> {
             index[r["a"].as_str().unwrap()],
             index[r["b"].as_str().unwrap()],
         );
-        if r["kind"] == "spouse" {
-            spouses.join(a, b);
-        } else {
+        if r["kind"] == "spouse" || r["kind"] == "sibling" {
+            peers.join(a, b);
+        } else if r["kind"] == "parent" {
             parents.push((a, b));
         }
-        if surnames[a] == surnames[b] {
+        if r["kind"] != "other" && surnames[a] == surnames[b] {
             line.join(a, b);
             if r["kind"] == "parent" {
                 surname_parent[b] = true;
             }
         }
     }
-    let ranks = levels(&parents, &mut spouses, n)
+    let ranks = levels(&parents, &mut peers, n)
         .or_else(|| levels(&parents, &mut Sets::new(n), n))
         .ok_or("An ancestry cycle is not allowed.")?;
     let old = db.sql(

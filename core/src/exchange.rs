@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 pub fn export_tree(db: &dyn Database) -> Result<Value> {
-    let persons = db.sql("SELECT id,given,surname,gender,born,died,deceased,place,occupation,bio FROM persons ORDER BY id", &[])?;
+    let persons = db.sql("SELECT id,given,middle,nickname,sibling_order,surname,gender,born,died,deceased,place,occupation,bio FROM persons ORDER BY id", &[])?;
     let relationships = db.sql("SELECT kind,a,b FROM relationships ORDER BY kind,a,b", &[])?;
     Ok(json!({ "persons": persons, "relationships": relationships }))
 }
@@ -83,14 +83,14 @@ pub fn connection(db: &dyn Database, payload: &Value) -> Result<Value> {
     let person = |id: &str| {
         first(
             db,
-            "SELECT id,given,surname,born FROM persons WHERE id=?",
+            "SELECT id,given,middle,nickname,sibling_order,surname,born FROM persons WHERE id=?",
             &[json!(id)],
         )
     };
     person(&start)?;
     person(&end)?;
     let filter = if payload["include_spouses"] == false {
-        " WHERE kind='parent'"
+        " WHERE kind IN ('parent','sibling')"
     } else {
         ""
     };
@@ -101,15 +101,14 @@ pub fn connection(db: &dyn Database, payload: &Value) -> Result<Value> {
     let mut adjacent: HashMap<&str, Vec<(&str, &str)>> = HashMap::new();
     for row in &rows {
         let (a, b) = (row["a"].as_str().unwrap(), row["b"].as_str().unwrap());
-        let spouse = row["kind"] == "spouse";
-        adjacent
-            .entry(a)
-            .or_default()
-            .push((b, if spouse { "partner" } else { "child" }));
-        adjacent
-            .entry(b)
-            .or_default()
-            .push((a, if spouse { "partner" } else { "parent" }));
+        let (forward, reverse) = match row["kind"].as_str() {
+            Some("parent") => ("child", "parent"),
+            Some("spouse") => ("partner", "partner"),
+            Some("sibling") => ("sibling", "sibling"),
+            _ => ("other relative", "other relative"),
+        };
+        adjacent.entry(a).or_default().push((b, forward));
+        adjacent.entry(b).or_default().push((a, reverse));
     }
     // Visiting a roster once avoids materializing every pair of starting siblings.
     let roster = db.sql("SELECT r.reunion_id,r.person_id,f.name FROM reunion_roster r JOIN reunion_folders f ON f.id=r.reunion_id ORDER BY f.name,r.reunion_id,r.person_id", &[])?;

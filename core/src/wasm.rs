@@ -53,3 +53,8 @@ pub unsafe extern "C" fn run(ptr: *mut u8, n: usize) -> *const u8 {
 pub extern "C" fn output_len() -> usize {
     OUTPUT.with(|c| c.borrow().len())
 }
+
+#[no_mangle]
+pub extern "C" fn schema_version() -> u32 {
+    crate::SCHEMA_VERSION
+}

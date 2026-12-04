@@ -2,6 +2,9 @@
 import argparse
 import contextlib
 import functools
+import io
+import shutil
+import tarfile
 import http.server
 import os
 from pathlib import Path
@@ -41,12 +44,17 @@ FIXTURE = b"""0 HEAD
 
 
 @contextlib.contextmanager
-def local_site():
+def local_site(directory=ROOT / "dist"):
+
     class Quiet(http.server.SimpleHTTPRequestHandler):
+        def end_headers(self):
+            self.send_header("Cache-Control", "no-store")
+            super().end_headers()
+
         def log_message(self, *_):
             pass
     server = http.server.ThreadingHTTPServer(
-        ("127.0.0.1", 0), functools.partial(Quiet, directory=str(ROOT / "dist")))
+        ("127.0.0.1", 0), functools.partial(Quiet, directory=str(directory)))
     with server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
@@ -85,6 +93,26 @@ def native_window(pw, scratch):
 
 def archive_call(page, cmd, payload=None):
     return page.evaluate("async ([cmd,p]) => (await import('./api.js')).call(cmd,p)", [cmd,payload or {}])
+
+
+def upgrade_archive(browser, scratch, ref):
+    data = subprocess.check_output(["git", "archive", ref, "dist", ":(exclude)dist/downloads"], cwd=ROOT)
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        archive.extractall(scratch, filter="data")
+    site = scratch / "dist"
+    with local_site(site) as url:
+        page = browser.new_page()
+        page.goto(url)
+        expect(page.locator("#folder-page")).to_be_visible()
+        saved = archive_call(page, "save_person", {"given":"Earlier", "surname":"Fixture",
+            "gender":"other", "links":[{"id":"p05","type":"child"}]})
+        shutil.copytree(ROOT / "dist", site, dirs_exist_ok=True, ignore=shutil.ignore_patterns("downloads","qa*"))
+        page.reload()
+        expect(page.locator("#folder-page")).to_be_visible()
+        record = archive_call(page, "get_person", {"id":saved["id"]})
+        assert record["person"]["given"] == "Earlier" and record["person"]["sibling_order"] is None
+        assert any(r["id"] == "p05" and r["relation"] == "Child" for r in record["relatives"])
+        page.close()
 
 
 def exercise(page, scratch):
@@ -134,8 +162,8 @@ def exercise(page, scratch):
     add("child","Nova")
     add("sibling","Mira")
     connection("Nova Visit")
-    expect(dialog.locator(".connection-path li")).to_have_count(3)
-    expect(dialog.locator(".connection-path")).to_contain_text("Ada Visit")
+    expect(dialog.locator(".connection-path li")).to_have_count(2)
+    expect(dialog.locator(".connection-path")).to_contain_text("sibling")
     dialog.get_by_role("button", name="Close dialog").click()
     add("partner","Emery")
     connection("Mira Visit")
@@ -144,6 +172,44 @@ def exercise(page, scratch):
     expect(dialog.locator("#connection-result")).to_contain_text("No recorded path")
     dialog.get_by_role("button", name="Close dialog").click()
     add("parent","Alex")
+    # Link an existing person through the actual edit dropdown, without adding a parent.
+    page.locator('[data-action="edit-person"]').click()
+    dialog.get_by_label("Middle name", exact=True).fill("River")
+    dialog.get_by_label("Nickname or alternate name").fill("Pip")
+    order = dialog.locator('[name="sibling_order"]')
+    assert order.locator('option').all_text_contents()[1:5] == ["1st","2nd","3rd","4th"]
+    order.select_option("custom")
+    custom = dialog.get_by_label("Sibling position")
+    custom.fill("0")
+    assert not custom.evaluate("(el) => el.checkValidity()")
+    custom.fill("23")
+    dialog.locator("#link-person").click()
+    new_link = dialog.locator(".lookup-row").last
+    new_link.locator("select").select_option("sibling")
+    lookup = new_link.get_by_role("combobox",name="Find relative")
+    lookup.fill("Ada Visit")
+    option = new_link.locator('datalist option[value^="Ada Visit"]')
+    option.first.wait_for(state="attached")
+    lookup.fill(option.first.get_attribute("value"))
+    dialog.get_by_role("button",name="Save changes").click()
+    expect(dialog).not_to_be_visible()
+    expect(page.locator(".record-name")).to_have_text("Alex River “Pip” Visit")
+    expect(page.locator(".facts")).to_contain_text("23rd")
+    alex = archive_call(page,"search",{"q":"Pip River"})["persons"][0]
+    assert alex["sibling_order"] == 23
+    page.locator('[data-action="edit-person"]').click()
+    row = dialog.locator(".lookup-row").filter(has_text="Ada Visit")
+    assert row.locator("select").input_value() == "sibling"
+    row.locator("select").select_option("other")
+    dialog.get_by_role("button",name="Save changes").click()
+    expect(dialog).not_to_be_visible()
+    relatives = archive_call(page,"get_person",{"id":alex["id"]})["relatives"]
+    assert [r["relation"] for r in relatives if r["id"] == ada["id"]] == ["Other relative"]
+    page.locator('[data-action="edit-person"]').click()
+    dialog.locator(".lookup-row").filter(has_text="Ada Visit").get_by_role("button").click()
+    dialog.get_by_role("button",name="Save changes").click()
+    expect(dialog).not_to_be_visible()
+    assert all(r["id"] != ada["id"] for r in archive_call(page,"get_person",{"id":alex["id"]})["relatives"])
     assert archive_call(page,"get_person",{"id":ada["id"]})["person"]["given"] == "Ada"
     page.locator('[data-tab="whole"]:visible').first.click()
     with page.expect_download(timeout=25000) as info:
@@ -152,6 +218,7 @@ def exercise(page, scratch):
     info.value.save_as(out)
     text = out.read_text(encoding="utf-8")
     assert "2 VERS 5.5.1" in text and text.count(" INDI\n") == before + 7
+    assert "2 NICK Pip" in text and "1 _SIBORDER 23" in text and "2 RELA sibling" in text
     assert "Nova /Visit/" in text and text.rstrip().endswith("0 TRLR")
     preview()
     dialog.get_by_role("button", name="Import people").click()
@@ -168,6 +235,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--windows", action="store_true")
     parser.add_argument("--url")
+    parser.add_argument("--upgrade-from", metavar="GIT_REF")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, sync_playwright() as pw:
         scratch = Path(folder)
@@ -179,6 +247,8 @@ if __name__ == "__main__":
                 browser.close()
         else:
             browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"))
+            if args.upgrade_from:
+                upgrade_archive(browser, scratch, args.upgrade_from)
             with local_site() as local:
                 page = browser.new_page(viewport={"width":1330,"height":845}, accept_downloads=True)
                 page.goto(args.url or local)

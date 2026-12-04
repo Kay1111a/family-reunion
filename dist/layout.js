@@ -15,7 +15,13 @@ export const tints = [
 ];
 export const CW = 176,
   CH = 66;
-export const fullName = (p) => [p.given, p.surname].filter(Boolean).join(' ');
+export function ordinal(n) {
+  const suffix =
+    n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th';
+  return n + suffix;
+}
+export const fullName = (p) =>
+  [p.given, p.middle, p.nickname && '“' + p.nickname + '”', p.surname].filter(Boolean).join(' ');
 export const lifespan = (p) =>
   p.died
     ? (p.born || '?') + ' – ' + p.died
@@ -53,7 +59,7 @@ export function layout(data, { family = null, folds = new Set(), groupIndex = ne
     if (r.kind === 'parent') {
       add(children, r.a, r.b);
       add(parents, r.b, r.a);
-    } else {
+    } else if (r.kind === 'spouse') {
       add(partners, r.a, r.b);
       add(partners, r.b, r.a);
     }
@@ -163,6 +169,8 @@ export function layout(data, { family = null, folds = new Set(), groupIndex = ne
         }
         units.sort(
           (a, b) =>
+            Math.min(...a.map((p) => p.sibling_order ?? Infinity)) -
+              Math.min(...b.map((p) => p.sibling_order ?? Infinity)) ||
             side(a[0]) - side(b[0]) ||
             (a[0].born ?? 9999) - (b[0].born ?? 9999) ||
             a[0].id.localeCompare(b[0].id)
@@ -226,6 +234,20 @@ export function layout(data, { family = null, folds = new Set(), groupIndex = ne
     const a = byId.get(r.a),
       b = byId.get(r.b);
     if (a && b) couple.set(key(r.a, r.b), spouseEdge(a, b, groupOf(a.p) !== groupOf(b.p)));
+  }
+  for (const r of relationships) {
+    if (r.kind !== 'sibling' && r.kind !== 'other') continue;
+    const a = byId.get(r.a),
+      b = byId.get(r.b);
+    if (!a || !b) continue;
+    const x1 = a.x + CW / 2,
+      x2 = b.x + CW / 2,
+      rail = Math.min(a.y, b.y) - 9;
+    edges.push({
+      kind: r.kind,
+      d: `M ${x1} ${a.y} C ${x1} ${rail} ${x2} ${rail} ${x2} ${b.y}`,
+      box: [Math.min(x1, x2) - 2, rail - 3, Math.max(x1, x2) + 2, Math.max(a.y, b.y) + 2]
+    });
   }
   const summaryById = new Map(summaries.map((s) => [s.id, s])),
     drawn = new Set();

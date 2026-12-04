@@ -65,7 +65,7 @@ fn year(v: &Value) -> Result<Option<i64>> {
         .ok_or("Use a year between 1 and 9999.".into())
 }
 
-const PERSON_FIELDS:&str="p.id,p.given,p.surname,p.gender,p.born,p.died,p.deceased,p.place,p.occupation,p.bio,p.photo,p.generation,p.home_group";
+const PERSON_FIELDS:&str="p.id,p.given,p.middle,p.nickname,p.sibling_order,p.surname,p.gender,p.born,p.died,p.deceased,p.place,p.occupation,p.bio,p.photo,p.generation,p.home_group";
 const FAMILIES:&str="SELECT g.*,p.given AS root_given,p.surname AS root_surname,COUNT(m.person_id) AS member_count,COUNT(DISTINCT x.generation) AS generation_count,(SELECT COUNT(*) FROM persons h WHERE h.home_group=g.id) AS primary_count FROM family_groups g LEFT JOIN persons p ON p.id=g.root_id LEFT JOIN family_members m ON m.group_id=g.id LEFT JOIN persons x ON x.id=m.person_id GROUP BY g.id ORDER BY g.created_at,g.id";
 fn families(db: &dyn Database) -> Result<Vec<Value>> {
     db.sql(FAMILIES, &[])
@@ -93,6 +93,39 @@ fn upsert_person(db: &dyn Database, p: &Value) -> Result<Value> {
     if given.chars().count() > 120 || surname.chars().count() > 120 {
         return Err("Names must be 120 characters or shorter.".into());
     }
+    let pid = if string(p, "id").is_empty() {
+        id(db)?
+    } else {
+        p["id"].clone()
+    };
+    let previous = if p.get("id").is_some() {
+        db.sql(
+            "SELECT middle,nickname,sibling_order FROM persons WHERE id=?",
+            std::slice::from_ref(&pid),
+        )?
+        .into_iter()
+        .next()
+        .unwrap_or(Value::Null)
+    } else {
+        Value::Null
+    };
+    let optional_name = |key: &str| string(if p.get(key).is_some() { p } else { &previous }, key);
+    let middle = optional_name("middle");
+    let nickname = optional_name("nickname");
+    if middle.chars().count() > 120 || nickname.chars().count() > 120 {
+        return Err("Names must be 120 characters or shorter.".into());
+    }
+    let position = p.get("sibling_order").unwrap_or(&previous["sibling_order"]);
+    let sibling_order = match position {
+        Value::Null => None,
+        Value::String(s) if s.trim().is_empty() => None,
+        v => Some(
+            v.as_i64()
+                .or_else(|| v.as_str()?.trim().parse().ok())
+                .filter(|n| (1..=2147483647).contains(n))
+                .ok_or("Sibling order must be a positive whole number.")?,
+        ),
+    };
     let gender = string(p, "gender");
     if !["male", "female", "other"].contains(&gender.as_str()) {
         return Err("Choose male, female, or other.".into());
@@ -107,17 +140,12 @@ fn upsert_person(db: &dyn Database, p: &Value) -> Result<Value> {
     let occupation = string(p, "occupation");
     let biography = string(p, "bio");
     let search = folded(&format!(
-        "{given} {surname} {} {} {place} {occupation}",
+        "{given} {surname} {middle} {nickname} {} {} {place} {occupation}",
         born.map(|i| i.to_string()).unwrap_or_default(),
         died.map(|i| i.to_string()).unwrap_or_default()
     ));
-    let pid = if string(p, "id").is_empty() {
-        id(db)?
-    } else {
-        p["id"].clone()
-    };
-    db.sql("INSERT INTO persons(id,given,surname,gender,born,died,deceased,place,occupation,bio,photo,search_key) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET given=excluded.given,surname=excluded.surname,gender=excluded.gender,born=excluded.born,died=excluded.died,deceased=excluded.deceased,place=excluded.place,occupation=excluded.occupation,bio=excluded.bio,photo=excluded.photo,search_key=excluded.search_key",
-        &[pid.clone(),json!(given),json!(surname),json!(gender),json!(born),json!(died),json!(deceased as u8),json!(place),json!(occupation),json!(biography),json!(photo(&p["photo"])?),json!(search)])?;
+    db.sql("INSERT INTO persons(id,given,surname,gender,born,died,deceased,place,occupation,bio,photo,search_key,middle,nickname,sibling_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET given=excluded.given,surname=excluded.surname,gender=excluded.gender,born=excluded.born,died=excluded.died,deceased=excluded.deceased,place=excluded.place,occupation=excluded.occupation,bio=excluded.bio,photo=excluded.photo,search_key=excluded.search_key,middle=excluded.middle,nickname=excluded.nickname,sibling_order=excluded.sibling_order",
+        &[pid.clone(),json!(given),json!(surname),json!(gender),json!(born),json!(died),json!(deceased as u8),json!(place),json!(occupation),json!(biography),json!(photo(&p["photo"])?),json!(search),json!(middle),json!(nickname),json!(sibling_order)])?;
     Ok(pid)
 }
 // Bind every person-facing link in the same order as the relationship primary key.
@@ -130,9 +158,9 @@ fn relationship_key(kind: &str, a: &Value, b: &Value) -> Result<[Value; 3]> {
         return Err("Choose two different people.".into());
     }
     match kind {
-        "spouse" if a > b => std::mem::swap(&mut a, &mut b),
-        "parent" | "spouse" => {}
-        _ => return Err("Choose a parent or spouse relationship.".into()),
+        "spouse" | "sibling" | "other" if a > b => std::mem::swap(&mut a, &mut b),
+        "parent" | "spouse" | "sibling" | "other" => {}
+        _ => return Err("Choose a supported relationship.".into()),
     }
     Ok([json!(kind), json!(a), json!(b)])
 }
@@ -141,8 +169,8 @@ fn person_link(person: &Value, link: &Value) -> Result<[Value; 3]> {
     match link["type"].as_str() {
         Some("parent") => relationship_key("parent", other, person),
         Some("child") => relationship_key("parent", person, other),
-        Some("spouse") => relationship_key("spouse", person, other),
-        _ => Err("Choose a parent, child, or spouse.".into()),
+        Some(kind @ ("spouse" | "sibling" | "other")) => relationship_key(kind, person, other),
+        _ => Err("Choose a supported relationship.".into()),
     }
 }
 const INSERT_LINK: &str = "INSERT OR IGNORE INTO relationships(kind,a,b) VALUES(?,?,?)";
@@ -153,13 +181,52 @@ fn relate(db: &dyn Database, r: &Value) -> Result<()> {
     )?;
     Ok(())
 }
+const SCHEMA_VERSION: u32 = 4;
+
 fn initialize(db: &dyn Database) -> Result<()> {
+    let current = first(db, "PRAGMA user_version", &[])?["user_version"]
+        .as_u64()
+        .unwrap_or(0);
+    if current > u64::from(SCHEMA_VERSION) {
+        return Err("This archive needs a newer version of Family Reunion.".into());
+    }
+    // The command transaction keeps old records and links intact if migration fails.
+    let columns = db.sql("PRAGMA table_info(persons)", &[])?;
+    if !columns.is_empty() {
+        for (name, definition) in [
+            ("middle", "TEXT NOT NULL DEFAULT ''"),
+            ("nickname", "TEXT NOT NULL DEFAULT ''"),
+            ("sibling_order", "INTEGER CHECK(sibling_order>0)"),
+        ] {
+            if !columns.iter().any(|c| c["name"] == name) {
+                db.sql(
+                    &format!("ALTER TABLE persons ADD COLUMN {name} {definition}"),
+                    &[],
+                )?;
+            }
+        }
+    }
+    let old_links = !db.sql("SELECT 1 FROM sqlite_master WHERE type='table' AND name='relationships' AND instr(sql,'sibling')=0", &[])?.is_empty();
+    if old_links {
+        db.sql(
+            "ALTER TABLE relationships RENAME TO previous_relationships",
+            &[],
+        )?;
+        db.sql("DROP INDEX IF EXISTS relationships_b", &[])?;
+    }
     for s in include_str!("schema.sql")
         .split(';')
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
         db.sql(s, &[])?;
+    }
+    if old_links {
+        db.sql(
+            "INSERT INTO relationships(kind,a,b) SELECT kind,a,b FROM previous_relationships",
+            &[],
+        )?;
+        db.sql("DROP TABLE previous_relationships", &[])?;
     }
     let fresh = db
         .sql("SELECT key FROM meta WHERE key='initialized'", &[])?
@@ -214,7 +281,9 @@ fn initialize(db: &dyn Database) -> Result<()> {
             &[],
         )?;
     }
-    folders::migrate(db, fresh)
+    folders::migrate(db, fresh)?;
+    db.sql(&format!("PRAGMA user_version={SCHEMA_VERSION}"), &[])?;
+    Ok(())
 }
 fn family_tree(db: &dyn Database, g: &Value) -> Result<Value> {
     existing_group(db, g)?;
@@ -273,7 +342,7 @@ fn member_detail(db: &dyn Database, p: &Value) -> Result<Value> {
         &format!("SELECT {PERSON_FIELDS} FROM persons p WHERE p.id=?"),
         std::slice::from_ref(p),
     )?;
-    let relatives=db.sql("SELECT p.id,p.given,p.surname,p.photo,p.gender,p.born,p.died,p.deceased,p.home_group,CASE WHEN r.kind='spouse' THEN 'Spouse' WHEN r.a=? THEN 'Child' ELSE 'Parent' END AS relation FROM relationships r JOIN persons p ON p.id=CASE WHEN r.a=? THEN r.b ELSE r.a END WHERE r.a=? OR r.b=? ORDER BY CASE WHEN r.kind='spouse' THEN 0 ELSE 1 END,p.born,p.id",&[p.clone(),p.clone(),p.clone(),p.clone()])?;
+    let relatives=db.sql("SELECT p.id,p.given,p.middle,p.nickname,p.sibling_order,p.surname,p.photo,p.gender,p.born,p.died,p.deceased,p.home_group,CASE WHEN r.kind='spouse' THEN 'Spouse' WHEN r.kind='sibling' THEN 'Sibling' WHEN r.kind='other' THEN 'Other relative' WHEN r.a=? THEN 'Child' ELSE 'Parent' END AS relation FROM relationships r JOIN persons p ON p.id=CASE WHEN r.a=? THEN r.b ELSE r.a END WHERE r.a=? OR r.b=? ORDER BY CASE WHEN r.kind='spouse' THEN 0 ELSE 1 END,p.born,p.id",&[p.clone(),p.clone(),p.clone(),p.clone()])?;
     let memberships=db.sql("SELECT g.id,g.name,m.role FROM family_members m JOIN family_groups g ON g.id=m.group_id WHERE m.person_id=? ORDER BY g.name",std::slice::from_ref(p))?;
     let reunions=db.sql("SELECT f.name FROM reunion_roster r JOIN reunion_folders f ON f.id=r.reunion_id WHERE r.person_id=? ORDER BY f.name", std::slice::from_ref(p))?;
     Ok(json!({"person":person,"relatives":relatives,"memberships":memberships,"reunions":reunions}))
@@ -311,6 +380,12 @@ fn import_book(db: &dyn Database, p: &Value) -> Result<Value> {
             ]
             .iter()
             .all(|k| string(person, k) == string(&existing, k))
+                && ["middle", "nickname"]
+                    .iter()
+                    .all(|k| person.get(k).is_none() || string(person, k) == string(&existing, k))
+                && (person.get("sibling_order").is_none()
+                    || person["sibling_order"] == existing["sibling_order"]
+                    || (person["sibling_order"] == "" && existing["sibling_order"].is_null()))
                 && year(&person["born"])? == year(&existing["born"])?
                 && year(&person["died"])? == year(&existing["died"])?
                 && (person["deceased"] == true
@@ -421,7 +496,7 @@ fn execute(db: &dyn Database, cmd: &str, p: &Value) -> Result<Value> {
             )?["n"]
                 .clone();
             args.push(json!(offset));
-            let hits=db.sql(&format!("SELECT p.id,p.given,p.surname,p.gender,p.born,p.died,p.deceased,p.photo,p.place,p.occupation,p.home_group,g.name AS family FROM persons p LEFT JOIN family_groups g ON g.id=p.home_group {filter} ORDER BY p.surname,p.given,p.id LIMIT 75 OFFSET ?"),&args)?;
+            let hits=db.sql(&format!("SELECT p.id,p.given,p.middle,p.nickname,p.sibling_order,p.surname,p.gender,p.born,p.died,p.deceased,p.photo,p.place,p.occupation,p.home_group,g.name AS family FROM persons p LEFT JOIN family_groups g ON g.id=p.home_group {filter} ORDER BY p.surname,p.given,p.id LIMIT 75 OFFSET ?"),&args)?;
             Ok(json!({"persons":hits,"total":count}))
         }
         "delete_person" => {

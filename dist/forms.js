@@ -1,7 +1,7 @@
 import { call } from './api.js';
 import { esc } from './art.js';
 import { icon } from './icons.js';
-import { fullName } from './layout.js';
+import { fullName, ordinal } from './layout.js';
 import { readWorkbook } from './workbook.js';
 const modal = document.getElementById('modal'),
   inner = document.getElementById('modal-inner');
@@ -156,8 +156,33 @@ export function personForm(
       input('given', p.given, 'required maxlength="120" autocomplete="given-name"')
     ) +
     field(
+      'Middle name',
+      input('middle', p.middle, 'maxlength="120" autocomplete="additional-name"')
+    ) +
+    field(
       'Surname',
       input('surname', p.surname, 'required maxlength="120" autocomplete="family-name"')
+    ) +
+    field(
+      'Nickname or alternate name',
+      input('nickname', p.nickname, 'maxlength="120" autocomplete="nickname"')
+    ) +
+    field(
+      'Sibling order',
+      '<select name="sibling_order"><option value="">Unknown</option>' +
+        Array.from(
+          { length: 20 },
+          (_, i) => '<option value="' + (i + 1) + '">' + ordinal(i + 1) + '</option>'
+        ).join('') +
+        '<option value="custom">Another position…</option></select>'
+    ) +
+    field(
+      'Sibling position',
+      input(
+        'custom_order',
+        p.sibling_order > 20 ? p.sibling_order : '',
+        'type="number" min="1" max="2147483647" step="1"'
+      )
     ) +
     field(
       'Gender',
@@ -212,6 +237,8 @@ export function personForm(
         links: [],
         removed_links: []
       };
+      if (payload.sibling_order === 'custom') payload.sibling_order = payload.custom_order;
+      delete payload.custom_order;
       for (const { node, original, getId } of linked) {
         const type = node.querySelector('select').value;
         if (original && (!node.isConnected || type !== original.type))
@@ -222,7 +249,6 @@ export function personForm(
       if (context?.link) payload.links.push(context.link);
       if (shared.length) {
         const selected = fd.getAll('shared_parent');
-        if (!selected.length) throw Error('Choose at least one shared parent.');
         for (const id of selected) payload.links.push({ id, type: 'parent' });
         delete payload.shared_parent;
       }
@@ -239,6 +265,15 @@ export function personForm(
       await onSave(saved.id);
     }
   );
+  const order = inner.querySelector('[name="sibling_order"]');
+  const custom = inner.querySelector('[name="custom_order"]');
+  order.value = p.sibling_order > 20 ? 'custom' : String(p.sibling_order ?? '');
+  function syncOrder() {
+    custom.closest('label').hidden = custom.disabled = order.value !== 'custom';
+    custom.required = !custom.disabled;
+  }
+  order.onchange = syncOrder;
+  syncOrder();
   function addRelationshipRow(relative) {
     const node = document.createElement('div');
     node.className = 'lookup-row';
@@ -254,7 +289,7 @@ export function personForm(
     node.innerHTML =
       '<select aria-label="' +
       esc(relative ? 'Relationship of ' + label : 'Relationship to this person') +
-      '"><option value="parent">Parent</option><option value="spouse">Spouse</option><option value="child">Child</option></select>' +
+      '"><option value="parent">Parent</option><option value="spouse">Spouse</option><option value="child">Child</option><option value="sibling">Sibling</option><option value="other">Other relative</option></select>' +
       target +
       '<button type="button" class="soft-button danger" aria-label="' +
       esc(relative ? 'Unlink ' + label : 'Remove relationship row') +
@@ -264,7 +299,10 @@ export function personForm(
     inner.querySelector('#link-rows').append(node);
     node.querySelector('button').onclick = () => node.remove();
     if (relative) {
-      const original = { id: relative.id, type: relative.relation.toLowerCase() };
+      const original = {
+        id: relative.id,
+        type: relative.relation === 'Other relative' ? 'other' : relative.relation.toLowerCase()
+      };
       node.querySelector('select').value = original.type;
       linked.push({ node, original, getId: () => relative.id });
     } else {
@@ -569,7 +607,7 @@ export function connectionForm(start, openRecord) {
           fullName(chosen) +
           (toggle.checked
             ? ' through family links or starting siblings.'
-            : ' through parents, children or starting siblings.');
+            : ' through parent, child or sibling links.');
         return;
       }
       result.innerHTML =

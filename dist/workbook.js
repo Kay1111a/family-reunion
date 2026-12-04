@@ -17,6 +17,9 @@ function excel() {
 const columns = [
   ['id', 'ID', 25],
   ['given', 'Given name', 19],
+  ['middle', 'Middle name', 19],
+  ['nickname', 'Nickname or alternate name', 23],
+  ['sibling_order', 'Sibling order', 14],
   ['surname', 'Surname', 19],
   ['gender', 'Gender', 12],
   ['born', 'Birth year', 12],
@@ -109,9 +112,23 @@ export async function readWorkbook(file) {
     photos.get(id).push([Number(r.part), String(r['image data'])]);
   }
   if (!list.length) throw Error('The People sheet has no records.');
+  const headers = new Set(
+    people
+      .getRow(1)
+      .values.filter(Boolean)
+      .map((h) => String(h).trim().toLowerCase())
+  );
   const persons = list.map((r, i) => {
     const p = {};
-    for (const [key, title] of columns) p[key] = r[title.toLowerCase()] ?? r[key] ?? '';
+    for (const [key, title] of columns) {
+      if (
+        ['middle', 'nickname', 'sibling_order'].includes(key) &&
+        !headers.has(title.toLowerCase()) &&
+        !headers.has(key)
+      )
+        continue;
+      p[key] = r[title.toLowerCase()] ?? r[key] ?? '';
+    }
     p.id = String(p.id).trim();
     p.given = String(p.given).trim();
     p.surname = String(p.surname).trim();

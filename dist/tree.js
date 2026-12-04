@@ -5,7 +5,12 @@ const intersects = (a, b) => a[2] >= b[0] && a[0] <= b[2] && a[3] >= b[1] && a[1
 const edgeItem = (e) => ({
   t: 'path',
   d: e.d,
-  stroke: e.kind === 'parent' ? palette.branch : palette.spouse,
+  stroke: ['stem', 'spouse'].includes(e.kind)
+    ? palette.spouse
+    : e.kind === 'sibling'
+      ? palette.accent
+      : palette.branch,
+  dash: e.kind === 'sibling' ? [5, 4] : e.kind === 'other' ? [2, 4] : undefined,
   width: e.kind === 'parent' ? 2.25 : 1.8
 });
 export function blobData(blob) {

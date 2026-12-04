@@ -2,7 +2,7 @@ import { call } from './api.js';
 import { icon, crest, brandMark } from './icons.js';
 import { esc } from './art.js';
 import { Tree, download } from './tree.js';
-import { fullName, lifespan, initials } from './layout.js';
+import { fullName, lifespan, initials, ordinal } from './layout.js';
 import {
   personForm,
   reunionFolderForm,
@@ -248,6 +248,7 @@ function nav() {
             '</span><span><span class="group-name">' +
             esc(fullName(p)) +
             '</span><span class="group-count">' +
+            (p.sibling_order ? ordinal(p.sibling_order) + ' sibling · ' : '') +
             (p.born ? 'Born ' + esc(p.born) : 'Birth year unknown') +
             '</span></span></button>'
         )
@@ -640,6 +641,7 @@ function renderDetails() {
     ? '<img src="' + esc(p.photo) + '" alt="Portrait of ' + esc(fullName(p)) + '">'
     : '<div class="record-initials">' + esc(initials(p)) + '</div>';
   const facts = [
+    ['people', 'Sibling order', p.sibling_order && ordinal(p.sibling_order)],
     ['calendar', 'Lifespan', (p.deceased ? '†  ' : '') + lifespan(p)],
     ['location', 'Place', p.place],
     ['work', 'Occupation', p.occupation]
@@ -978,19 +980,9 @@ function addRelative(role) {
     sharedParents = detail.relatives.filter((r) => r.relation === 'Parent');
   const founder =
     role === 'sibling' && state.tab === 'reunion' && state.founders.some((p) => p.id === anchor.id);
-  if (role === 'sibling' && !founder && !sharedParents.length) {
-    confirmForm(
-      'Add a shared parent first',
-      'A sibling is linked through a shared parent. Add a parent for ' +
-        fullName(anchor) +
-        ', then add the sibling from this record.',
-      'Add parent',
-      async () => addRelative('parent')
-    );
-    return;
-  }
   const context = { title: 'Add a ' + role + ' of ' + fullName(anchor) };
   if (role === 'sibling') {
+    context.link = { id: anchor.id, type: 'sibling' };
     context.sharedParents = sharedParents;
     if (founder)
       context.note = 'This person will also be a starting sibling in ' + currentFolder().name + '.';

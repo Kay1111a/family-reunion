@@ -80,7 +80,7 @@ export function parseGedcom(text) {
     }
     const name = child(row, 'NAME'),
       parts = value(name).split('/');
-    const given = (field(name, 'GIVN') || parts[0] || '').trim();
+    const given = (field(name, '_GIVEN') || field(name, 'GIVN') || parts[0] || '').trim();
     const surname = (field(name, 'SURN') || parts[1] || '').trim();
     if (!given || !surname) unknownNames++;
     const notes = children(row, 'NOTE')
@@ -100,10 +100,16 @@ export function parseGedcom(text) {
     for (const residence of residences.slice(1)) notes.push('Residence: ' + residence);
     const occupations = children(row, 'OCCU').map(value).filter(Boolean);
     if (occupations.length > 1) notes.push('Other occupations: ' + occupations.slice(1).join(', '));
+    const order = field(row, '_SIBORDER');
+    if (order && (!/^\d+$/.test(order) || Number(order) < 1 || Number(order) > 2147483647))
+      throw Error('Invalid sibling order for ' + row.ref + '.');
     persons.push({
       xref: row.ref,
       given: given || 'Unknown',
       surname: surname || 'Unknown',
+      ...(field(name, '_MIDDLE') && { middle: field(name, '_MIDDLE') }),
+      ...(field(name, 'NICK') && { nickname: field(name, 'NICK') }),
+      ...(field(row, '_SIBORDER') && { sibling_order: Number(field(row, '_SIBORDER')) }),
       gender: { M: 'male', F: 'female' }[field(row, 'SEX').toUpperCase()] || 'other',
       born,
       died,
@@ -116,6 +122,15 @@ export function parseGedcom(text) {
   if (!persons.length) throw Error('No individual records were found in this file.');
   for (const row of roots) {
     if (row.tag === 'INDI') {
+      for (const association of children(row, 'ASSO')) {
+        const kind = { sibling: 'sibling', 'other relative': 'other' }[
+          field(association, 'RELA').toLowerCase()
+        ];
+        if (kind) {
+          lookup(association.raw, 'INDI');
+          link(kind, row.ref, association.raw);
+        }
+      }
       for (const link of row.children.filter((n) => ['FAMS', 'FAMC'].includes(n.tag))) {
         lookup(link.raw, 'FAM');
         families.get(link.raw)[link.tag === 'FAMS' ? 'partners' : 'kids'].add(row.ref);
@@ -130,7 +145,7 @@ export function parseGedcom(text) {
   }
   function link(kind, a, b) {
     if (a === b) throw Error('A person cannot be their own parent or partner (' + a + ').');
-    if (kind === 'spouse' && a > b) [a, b] = [b, a];
+    if (kind !== 'parent' && a > b) [a, b] = [b, a];
     const key = JSON.stringify([kind, a, b]);
     if (!seen.has(key)) {
       seen.add(key);
@@ -171,6 +186,9 @@ export function writeGedcom({ persons, relationships }) {
         if (!paired.has(a)) paired.set(a, []);
         paired.get(a).push(b);
       }
+    } else if (edge.kind === 'sibling' || edge.kind === 'other') {
+      addPointer(edge.a, '1 ASSO ' + ids.get(edge.b));
+      addPointer(edge.a, '2 RELA ' + (edge.kind === 'sibling' ? 'sibling' : 'other relative'));
     } else if (edge.kind === 'parent') {
       if (!parents.has(edge.b)) parents.set(edge.b, new Set());
       parents.get(edge.b).add(edge.a);
@@ -230,9 +248,16 @@ export function writeGedcom({ persons, relationships }) {
   }
   for (const p of persons) {
     lines.push('0 ' + ids.get(p.id) + ' INDI');
-    emit(1, 'NAME', p.given + ' /' + p.surname + '/');
-    emit(2, 'GIVN', p.given);
+    const given = [p.given, p.middle].filter(Boolean).join(' ');
+    emit(1, 'NAME', given + ' /' + p.surname + '/');
+    emit(2, 'GIVN', given);
+    if (p.middle) {
+      emit(2, '_GIVEN', p.given);
+      emit(2, '_MIDDLE', p.middle);
+    }
+    emit(2, 'NICK', p.nickname);
     emit(2, 'SURN', p.surname);
+    emit(1, '_SIBORDER', p.sibling_order);
     emit(1, 'SEX', { male: 'M', female: 'F' }[p.gender] || 'U');
     if (p.born) {
       lines.push('1 BIRT');

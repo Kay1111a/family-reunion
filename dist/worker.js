@@ -131,7 +131,7 @@ async function invoke(cmd, payload) {
       if (
         cmd === 'initialize' &&
         revision > 0 &&
-        db.exec('PRAGMA user_version')[0]?.values[0][0] >= 3
+        db.exec('PRAGMA user_version')[0]?.values[0][0] === wasm.schema_version()
       )
         return null;
       const result = run(cmd, payload);

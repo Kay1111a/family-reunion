@@ -1,14 +1,14 @@
 // Reunion branches follow recorded parent-child links across surname changes.
 use crate::{
     db::{Database, Result},
-    first, PERSON_FIELDS,
+    first, string, PERSON_FIELDS,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 pub fn founders(db: &dyn Database, rid: &Value) -> Result<Vec<Value>> {
     crate::folders::exists(db, rid)?;
-    db.sql("SELECT p.id,p.given,p.surname,p.born FROM reunion_roster f JOIN persons p ON p.id=f.person_id WHERE f.reunion_id=? ORDER BY p.born IS NULL,p.born,p.given,p.surname,p.id", std::slice::from_ref(rid))
+    db.sql("SELECT p.id,p.given,p.middle,p.nickname,p.sibling_order,p.surname,p.born FROM reunion_roster f JOIN persons p ON p.id=f.person_id WHERE f.reunion_id=? ORDER BY p.sibling_order IS NULL,p.sibling_order,p.born IS NULL,p.born,p.given,p.surname,p.id", std::slice::from_ref(rid))
 }
 
 pub fn validate(db: &dyn Database) -> Result<()> {
@@ -131,7 +131,9 @@ pub fn tree(db: &dyn Database, params: &Value) -> Result<Value> {
         }
     }
     let groups: Vec<_> = active.iter().zip(branches).map(|(p,branch)| {
-        let name = format!("{} {}",p["given"].as_str().unwrap(),p["surname"].as_str().unwrap());
+        let nickname = string(p, "nickname");
+        let alias = if nickname.is_empty() { nickname } else { format!("“{nickname}”") };
+        let name = [string(p,"given"),string(p,"middle"),alias,string(p,"surname")].into_iter().filter(|v| !v.is_empty()).collect::<Vec<_>>().join(" ");
         json!({"id":p["id"],"name":name,"mode":"manual","member_count":branch.len(),"generation_count":branch.iter().map(|id|levels[id]+1).max().unwrap_or(1)})
     }).collect();
     let stats = json!({"founders":active.len(),"descendants":home.len()-active.len(),"generations":levels.values().max().map(|n|n+1).unwrap_or(0)});

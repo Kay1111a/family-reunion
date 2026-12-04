@@ -145,3 +145,50 @@ fn unlinking_an_older_root_splits_the_two_surname_groups() {
         .iter()
         .any(|g| g["root_id"] == "p01"));
 }
+
+#[test]
+fn ordered_siblings_work_without_parents_and_legacy_edits_preserve_names() {
+    let db = database();
+    for (id, rank) in [("late", 23), ("early", 2), ("mid", 10)] {
+        let mut p = person(id, id, "Fixture");
+        p["middle"] = json!("Middle");
+        p["nickname"] = json!("Alias");
+        p["sibling_order"] = json!(rank);
+        run(&db, "save_person", p);
+    }
+    run(
+        &db,
+        "set_reunion_founders",
+        json!({"ids":["late","mid","early"]}),
+    );
+    let founders = run(&db, "get_reunion_founders", json!({}));
+    let ids: Vec<_> = founders
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["early", "mid", "late"]);
+    for (a, b) in [("early", "late"), ("late", "early")] {
+        run(
+            &db,
+            "add_relationship",
+            json!({"kind":"sibling","a":a,"b":b}),
+        );
+    }
+    run(&db, "update_person", person("late", "Changed", "Fixture"));
+    let record = run(&db, "get_person", json!({"id":"late"}));
+    assert_eq!(record["person"]["nickname"], "Alias");
+    assert_eq!(record["person"]["middle"], "Middle");
+    assert_eq!(record["person"]["sibling_order"], 23);
+    assert_eq!(record["relatives"].as_array().unwrap().len(), 1);
+    assert_eq!(record["relatives"][0]["relation"], "Sibling");
+    let mut invalid = person("late", "Invalid", "Fixture");
+    invalid["sibling_order"] = json!(1.5);
+    assert!(command(&db, "update_person", &invalid).is_err());
+    run(&db, "delete_person", json!({"id":"early"}));
+    assert!(run(&db, "get_person", json!({"id":"late"}))["relatives"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+}

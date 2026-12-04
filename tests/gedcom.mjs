@@ -39,3 +39,17 @@ test('incomplete transfers, broken links and conflicting pointers are rejected b
     wrap('0 @I1@ INDI\n2 NAME A'), wrap('0 @I1@ INDI').replace('1 CHAR UTF-8','1 CHAR ANSEL')])
     assert.throws(()=>parseGedcom(s));
 });
+
+test('preserves middle and alternate names, numeric order, and independent sibling and other links', () => {
+  const people = ['a','b','c'].map(id=>({id,given:'Jo Lee',surname:'Demo'}));
+  Object.assign(people[0],{middle:'De Vera',nickname:'Jay',sibling_order:23});
+  const edges = [{kind:'sibling',a:'b',b:'a'},{kind:'other',a:'a',b:'c'}];
+  const text = writeGedcom({persons:people,relationships:edges});
+  const result = parseGedcom(text);
+  assert.equal(result.persons[0].given,'Jo Lee');
+  assert.equal(result.persons[0].middle,'De Vera');
+  assert.equal(result.persons[0].nickname,'Jay');
+  assert.equal(result.persons[0].sibling_order,23);
+  assert.deepEqual(result.relationships.map(r=>r.kind).sort(), ['other','sibling']);
+  assert.throws(()=>parseGedcom(text.replace('_SIBORDER 23','_SIBORDER 0')),/sibling order/);
+});
