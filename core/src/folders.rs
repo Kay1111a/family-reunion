@@ -30,12 +30,7 @@ pub fn migrate(db: &dyn Database, fresh: bool) -> Result<()> {
         return Ok(());
     }
     db.sql("INSERT INTO reunion_folders(id,name,kind) VALUES('original','Family reunion','Sibling reunion')", &[])?;
-    if fresh {
-        db.sql(
-            "INSERT INTO reunion_roster VALUES ('original','p05'),('original','p08')",
-            &[],
-        )?;
-    } else if !db
+    if !fresh && !db
         .sql(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='reunion_founders'",
             &[],

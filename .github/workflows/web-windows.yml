@@ -4,6 +4,10 @@ on:
     branches: [main]
     paths:
       - 'dist/**'
+      - 'core/**'
+      - 'desktop/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
       - '.github/workflows/web-windows.yml'
       - 'tests/web_windows.py'
       - 'tests/gedcom.mjs'
@@ -11,11 +15,33 @@ on:
 permissions:
   contents: read
 jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build updated web core and Windows executable
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64 binutils-mingw-w64-x86-64
+          rustup target add wasm32-unknown-unknown x86_64-pc-windows-gnu
+          bash scripts/build-windows-gnu.sh dist/downloads/Family-Reunion.exe
+          python3 scripts/package-source.py dist/downloads/Family-Reunion-Source.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rebuilt-dist
+          path: dist
+          include-hidden-files: true
   windows:
+    needs: build
     runs-on: windows-2022
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: rebuilt-dist
+          path: dist
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -32,12 +58,17 @@ jobs:
       - name: Exercise the shipped Windows executable
         run: python tests/web_windows.py --windows
   web:
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
+      - uses: actions/download-artifact@v4
+        with:
+          name: rebuilt-dist
+          path: dist
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -79,6 +110,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
+      - uses: actions/download-artifact@v4
+        with:
+          name: rebuilt-dist
+          path: dist
       - name: Publish the tested executable for a new app version
         env:
           GH_TOKEN: ${{ github.token }}

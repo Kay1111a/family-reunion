@@ -232,50 +232,6 @@ fn initialize(db: &dyn Database) -> Result<()> {
         .sql("SELECT key FROM meta WHERE key='initialized'", &[])?
         .is_empty();
     if fresh {
-        let people: Vec<Value> =
-            serde_json::from_str(include_str!("sample.json")).map_err(|e| e.to_string())?;
-        for (i, p) in people.iter().enumerate() {
-            upsert_person(
-                db,
-                &json!({"id":p[0],"given":p[1],"surname":p[2],"gender":p[3],"born":p[4],"died":p[5],"place":p[6],"occupation":p[7],"bio":p[8],"photo":format!("assets/portrait-{}.webp",i+1)}),
-            )?;
-        }
-        for (a, b) in [(1, 2), (3, 4), (5, 6)] {
-            relate(
-                db,
-                &json!({"kind":"spouse","a":format!("p{a:02}"),"b":format!("p{b:02}")}),
-            )?;
-        }
-        for (parent, children) in [
-            (1, vec![5, 8]),
-            (2, vec![5, 8]),
-            (3, vec![6, 7]),
-            (4, vec![6, 7]),
-            (5, vec![9, 10]),
-            (6, vec![9, 10]),
-            (7, vec![11, 12]),
-        ] {
-            for child in children {
-                relate(
-                    db,
-                    &json!({"kind":"parent","a":format!("p{parent:02}"),"b":format!("p{child:02}")}),
-                )?;
-            }
-        }
-        for (id, given, surname, gender, born, parent) in [
-            ("p13", "Teresa", "Flores", "female", 1972, "p08"),
-            ("p14", "Emil", "Flores", "male", 1999, "p13"),
-            ("p15", "Maya", "Garcia", "female", 1986, "p09"),
-            ("p16", "Lina", "Garcia", "female", 2013, "p15"),
-        ] {
-            upsert_person(
-                db,
-                &json!({"id":id,"given":given,"surname":surname,"gender":gender,"born":born}),
-            )?;
-            relate(db, &json!({"kind":"parent","a":parent,"b":id}))?;
-        }
-        db.sql("INSERT INTO sample_people SELECT id FROM persons", &[])?;
-        grouping::rebuild(db)?;
         db.sql(
             "INSERT INTO meta VALUES ('initialized','1'),('revision','0')",
             &[],

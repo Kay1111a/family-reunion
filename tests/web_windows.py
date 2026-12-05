@@ -138,6 +138,8 @@ def exercise(page, scratch):
     expect(page.locator("#folder-page")).to_be_visible()
     expect(page.locator("#app-version")).to_have_text("Version " + VERSION)
     before = archive_call(page,"archive")["stats"]["people"]
+    assert before == 0, "Fresh archive must contain no sample people"
+    assert archive_call(page,"archive")["stats"]["sample_count"] == 0
     def preview():
         gedcom("import-gedcom")
         f = dialog.locator("input[type=file]")
