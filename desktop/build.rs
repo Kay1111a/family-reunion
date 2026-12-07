@@ -18,12 +18,33 @@ fn copy_application(source: &Path, target: &Path) -> io::Result<()> {
     }
     Ok(())
 }
+
+fn stage_desktop_shell(target: &Path) -> io::Result<()> {
+    for file in ["desktop.css", "desktop-shell.js"] {
+        fs::copy(Path::new("ui").join(file), target.join(file))?;
+    }
+    let index = target.join("index.html");
+    let html = fs::read_to_string(&index)?;
+    let html = html
+        .replace(
+            "</head>",
+            "  <link rel=\"stylesheet\" href=\"desktop.css\" />\n  </head>",
+        )
+        .replace(
+            "</body>",
+            "  <script src=\"desktop-shell.js\"></script>\n  </body>",
+        );
+    fs::write(index, html)
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=../dist");
     println!("cargo:rerun-if-changed=assets/icon.rgba");
+    println!("cargo:rerun-if-changed=ui");
     let target = std::path::PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("web");
     if target.exists() {
         fs::remove_dir_all(&target).unwrap();
     }
     copy_application(Path::new("../dist"), &target).unwrap();
+    stage_desktop_shell(&target).unwrap();
 }

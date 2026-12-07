@@ -99,7 +99,12 @@ pub fn start(database_path: &Path) -> Result<Endpoint, String> {
                 let result = serde_json::from_slice::<Value>(&body)
                     .map_err(|e| e.to_string())
                     .and_then(|v| {
-                        command(&db, v["cmd"].as_str().unwrap_or_default(), &v["payload"])
+                        let cmd = v["cmd"].as_str().unwrap_or_default();
+                        let mut data = command(&db, cmd, &v["payload"])?;
+                        if cmd == "archive" {
+                            data["version"] = env!("CARGO_PKG_VERSION").into();
+                        }
+                        Ok(data)
                     });
                 let (code, result) = match result {
                     Ok(v) => (200, json!({"value":v})),
@@ -154,7 +159,11 @@ mod tests {
         std::fs::create_dir(&folder).unwrap();
         let file = folder.join("archive.sqlite3");
         let endpoint = start(&file).unwrap();
-        assert!(request(&endpoint, "GET", "/", "", "").contains("id=\"folder-page\""));
+        let index = request(&endpoint, "GET", "/", "", "");
+        assert!(index.contains("id=\"folder-page\""));
+        assert!(index.contains("href=\"desktop.css\""));
+        assert!(index.contains("src=\"desktop-shell.js\""));
+        assert!(request(&endpoint, "GET", "/desktop.css", "", "").contains("text/css"));
         assert!(request(
             &endpoint,
             "POST",
@@ -172,6 +181,7 @@ mod tests {
         );
         assert!(result.contains("Desktop test"));
         let api = |body| request(&endpoint, "POST", "/api", &endpoint.key, body);
+        assert!(api(r#"{"cmd":"archive","payload":{}}"#).contains(env!("CARGO_PKG_VERSION")));
         assert!(api(r#"{"cmd":"save_person","payload":{"id":"native-guest","given":"Guest","surname":"North","gender":"other"}}"#).contains("native-guest"));
         assert!(api(r#"{"cmd":"update_person","payload":{"id":"native-guest","given":"Edited","surname":"North","gender":"other"}}"#).contains("native-guest"));
         assert!(api(r#"{"cmd":"get_person","payload":{"id":"native-guest"}}"#).contains("Edited"));

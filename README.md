@@ -61,6 +61,8 @@ To build a signed APK from this checkout, install a JDK, Android SDK Platform 35
 
 Open [Family-Reunion.exe](https://github.com/Kay1111a/family-reunion/releases/latest/download/Family-Reunion.exe) on a 64-bit Windows 10 or 11 PC with the Microsoft Edge WebView2 Runtime. The single download includes the app, its local assets, SQLite, and the WebView2 loader. Its runtime files are extracted under the user's local application data folder. The desktop UI connects to an authenticated loopback endpoint.
 
+On wide windows, the sidebar keeps reunion, family, and search navigation beside the tree and person record. At smaller sizes, open the directory from the heading or select a person to show their record over the map.
+
 To run the included web build locally, use the project directory and open the URL printed by the server. Modern browsers allow Web Workers and WebAssembly on localhost and HTTPS.
 
 ~~~sh

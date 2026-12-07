@@ -5,6 +5,7 @@ on:
     paths:
       - 'dist/**'
       - 'core/**'
+      - 'desktop/**'
       - 'scripts/prepare-browser-checks.py'
       - '.github/workflows/web-windows.yml'
       - 'tests/**'
@@ -89,7 +90,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["workspace"]["package"]["version"])')
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("desktop/Cargo.toml","rb"))["package"]["version"])')
           tag="v$version"
           if gh release view "$tag" >/dev/null 2>&1; then
             git fetch --depth=1 origin "refs/tags/$tag:refs/tags/$tag"
@@ -98,6 +99,6 @@ jobs:
             cmp dist/downloads/Family-Reunion.exe "$RUNNER_TEMP/verify-release/Family-Reunion.exe"
           else
             gh release create "$tag" dist/downloads/Family-Reunion.exe \
-              --target "$GITHUB_SHA" --title "Family Reunion $tag for web and Windows" \
+              --target "$GITHUB_SHA" --title "Family Reunion $tag for Windows" \
               --generate-notes --latest
           fi

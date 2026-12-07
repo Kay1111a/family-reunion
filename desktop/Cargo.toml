@@ -1,6 +1,6 @@
 [package]
 name = "kinfolk-atlas"
-version.workspace = true
+version = "1.8.0"
 edition = "2021"
 
 [dependencies]

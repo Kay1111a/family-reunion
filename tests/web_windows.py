@@ -22,6 +22,8 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 with (ROOT / "Cargo.toml").open("rb") as manifest:
     VERSION = tomllib.load(manifest)["workspace"]["package"]["version"]
+with (ROOT / "desktop/Cargo.toml").open("rb") as manifest:
+    DESKTOP_VERSION = tomllib.load(manifest)["package"]["version"]
 FIXTURE = b"""0 HEAD
 1 SOUR ReunionTest
 1 GEDC
@@ -72,7 +74,7 @@ def native_window(pw, scratch):
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
          "$v = (Get-Item -LiteralPath 'dist/downloads/Family-Reunion.exe').VersionInfo; "
          "$v.FileVersion; $v.ProductVersion"], cwd=ROOT, text=True).splitlines()
-    assert version_info == [VERSION, VERSION], version_info
+    assert version_info == [DESKTOP_VERSION, DESKTOP_VERSION], version_info
     env = dict(os.environ, LOCALAPPDATA=str(scratch), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=
                "--remote-debugging-port=" + str(port))
     subprocess.run([str(ROOT / "dist/downloads/Family-Reunion.exe")], env=env, check=True, timeout=30)
@@ -124,7 +126,7 @@ def upgrade_archive(browser, scratch, ref):
         page.close()
 
 
-def exercise(page, scratch):
+def exercise(page, scratch, version=VERSION):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     dialog = page.locator("#modal")
@@ -151,7 +153,7 @@ def exercise(page, scratch):
         dialog.locator("#connection-matches button").filter(has_text=query).first.click()
 
     try:
-        expect(page.locator("#app-version")).to_have_text("Version " + VERSION, timeout=20000)
+        expect(page.locator("#app-version")).to_have_text("Version " + version, timeout=20000)
         expect(page.locator("#folder-page")).to_be_visible()
     except AssertionError:
         print("Archive startup messages:", page.locator("#tree-empty, #toast").all_text_contents(), flush=True)
@@ -335,6 +337,35 @@ def exercise(page, scratch):
     print("Passed: folder deletion and cancel, archive preservation, spouse order, deceased toggle, relative links, GEDCOM and persistence.", flush=True)
 
 
+def exercise_desktop_layout(page):
+    page.set_viewport_size({"width": 1330, "height": 845})
+    expect(page.locator("#app-version")).to_have_text("Version " + DESKTOP_VERSION, timeout=20000)
+    expect(page.locator("#directory .top-tabs")).to_be_visible()
+    expect(page.locator("#main .desktop-toolbar .add-main")).to_have_text("New folder")
+    expect(page.locator("#folder-page .folder-card")).to_be_visible()
+    expect(page.locator(".topbar")).to_be_hidden()
+
+    page.get_by_role("button", name="Switch to dark theme").click()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    page.get_by_role("button", name="Switch to light theme").click()
+    expect(page.locator("html")).to_have_attribute("data-theme", "light")
+
+    page.set_viewport_size({"width": 860, "height": 700})
+    expect(page.locator(".topbar .top-tabs")).to_be_visible()
+    page.get_by_role("button", name="Open family directory").click()
+    expect(page.locator("#directory.open")).to_be_visible()
+    page.get_by_role("button", name="Close family directory").click()
+
+    page.set_viewport_size({"width": 390, "height": 740})
+    expect(page.get_by_role("navigation", name="Mobile navigation")).to_be_visible()
+    expect(page.locator(".topbar .add-main")).to_be_visible()
+    assert page.locator("#folder-page").evaluate("(el) => el.scrollWidth <= el.clientWidth")
+
+    page.set_viewport_size({"width": 1330, "height": 845})
+    expect(page.locator("#directory .top-tabs")).to_be_visible()
+    print("Passed: Windows sidebar, light and dark themes, and compact window navigation.", flush=True)
+
+
 def exercise_concurrent_editor(page):
     page.locator('[data-tab="search"]:visible').first.click()
     page.locator("#query").fill("Ada Visit")
@@ -488,7 +519,9 @@ if __name__ == "__main__":
         if args.windows:
             browser, page = native_window(pw, scratch)
             try:
-                exercise(page, scratch)
+                exercise_desktop_layout(page)
+                exercise(page, scratch, version=DESKTOP_VERSION)
+                page.set_viewport_size({"width": 1330, "height": 845})
                 exercise_concurrent_editor(page)
                 exercise_search_paging(page)
             finally:
@@ -503,6 +536,7 @@ if __name__ == "__main__":
                 page = browser.new_page(viewport={"width":1330,"height":845}, accept_downloads=True)
                 page.goto(args.url or local)
                 exercise(page, scratch)
+                expect(page.locator(".desktop-app")).to_have_count(0)
                 page.set_viewport_size({"width": 1330, "height": 845})
                 exercise_concurrent_editor(page)
                 exercise_search_paging(page)
