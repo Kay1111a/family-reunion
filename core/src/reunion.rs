@@ -73,7 +73,7 @@ pub fn tree(db: &dyn Database, params: &Value) -> Result<Value> {
         return Err("This reunion branch is no longer in the starting generation.".into());
     }
     let with_partners = params["show_partners"] == true;
-    let relations = db.sql("SELECT kind,a,b FROM relationships ORDER BY kind,a,b", &[])?;
+    let relations = db.sql("SELECT * FROM relationships ORDER BY kind,a,b", &[])?;
     let mut children: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for r in &relations {
         if r["kind"] == "parent" {

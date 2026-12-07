@@ -53,13 +53,17 @@ export function descendants(id, children) {
   result.delete(id);
   return result;
 }
-export function layout(data, { family = null, folds = new Set(), groupIndex = new Map() } = {}) {
+export function layout(
+  data,
+  { family = null, folds = new Set(), groupIndex = new Map(), showKinship = false } = {}
+) {
   const all = data.persons,
     relationships = data.relationships,
     persons = new Map(all.map((p) => [p.id, p]));
   const children = new Map(),
     parents = new Map(),
-    partners = new Map();
+    partners = new Map(),
+    recordedSpouses = new Set();
   const add = (m, k, v) => {
     if (!m.has(k)) m.set(k, []);
     m.get(k).push(v);
@@ -69,10 +73,20 @@ export function layout(data, { family = null, folds = new Set(), groupIndex = ne
       add(children, r.a, r.b);
       add(parents, r.b, r.a);
     } else if (r.kind === 'spouse') {
-      add(partners, r.a, r.b);
-      add(partners, r.b, r.a);
+      add(partners, r.a, { id: r.b, spouse_role: r.b_role, spouse_order: r.b_order });
+      add(partners, r.b, { id: r.a, spouse_role: r.a_role, spouse_order: r.a_order });
+      if (r.a_role) recordedSpouses.add(r.a);
+      if (r.b_role) recordedSpouses.add(r.b);
     }
   }
+  const isInLaw = (p) => !!p.partner_only || p.role === 'in-law';
+  const siblingRank = (p) => (isInLaw(p) ? Infinity : (p.sibling_order ?? Infinity));
+  const compareMembers = (a, b) =>
+    Number(isInLaw(a)) - Number(isInLaw(b)) ||
+    siblingRank(a) - siblingRank(b) ||
+    Number(recordedSpouses.has(a.id)) - Number(recordedSpouses.has(b.id));
+  const unitOrder = (unit) =>
+    showKinship ? siblingRank(unit[0]) : Math.min(...unit.map((p) => p.sibling_order ?? Infinity));
   const hidden = new Set(),
     counts = new Map();
   for (const id of folds) {
@@ -157,29 +171,39 @@ export function layout(data, { family = null, folds = new Set(), groupIndex = ne
     } else {
       for (const [rank, row] of rows) {
         const side = (p) =>
-          (partners.get(p.id) || []).reduce((sum, id) => {
+          (partners.get(p.id) || []).reduce((sum, { id }) => {
             const mate = persons.get(id);
             return mate ? sum + Math.sign((groupPos.get(groupOf(mate)) ?? groupNo) - groupNo) : sum;
           }, 0);
         const rowIds = new Set(row.map((p) => p.id)),
           taken = new Set(),
+          spouseLabels = new Map(),
           units = [];
-        for (const p of row) {
+        for (const p of showKinship ? [...row].sort(compareMembers) : row) {
           if (taken.has(p.id)) continue;
           const unit = [p];
           taken.add(p.id);
-          for (const mate of partners.get(p.id) || []) {
-            if (rowIds.has(mate) && !taken.has(mate)) {
-              unit.push(persons.get(mate));
-              taken.add(mate);
+          const links = partners.get(p.id) || [];
+          const orderedLinks = showKinship
+            ? [...links].sort((a, b) => (a.spouse_order ?? Infinity) - (b.spouse_order ?? Infinity))
+            : links;
+          for (const link of orderedLinks) {
+            if (!rowIds.has(link.id) || taken.has(link.id)) continue;
+            const mate = persons.get(link.id);
+            unit.push(mate);
+            taken.add(mate.id);
+            if (showKinship) {
+              spouseLabels.set(
+                mate.id,
+                relativeLabel({ ...link, gender: mate.gender, relation: 'Spouse' })
+              );
             }
           }
           units.push(unit);
         }
         units.sort(
           (a, b) =>
-            Math.min(...a.map((p) => p.sibling_order ?? Infinity)) -
-              Math.min(...b.map((p) => p.sibling_order ?? Infinity)) ||
+            unitOrder(a) - unitOrder(b) ||
             side(a[0]) - side(b[0]) ||
             (a[0].born ?? 9999) - (b[0].born ?? 9999) ||
             a[0].id.localeCompare(b[0].id)
@@ -193,6 +217,9 @@ export function layout(data, { family = null, folds = new Set(), groupIndex = ne
             y: bandY(rank) + (step - CH) / 2,
             w: CW,
             h: CH,
+            spouseLabel: spouseLabels.get(p.id),
+            childLabel:
+              showKinship && !isInLaw(p) && p.sibling_order ? ordinal(p.sibling_order) + ' child' : '',
             hasChildren: !!children.get(p.id)?.length,
             hiddenCount: counts.get(p.id) || 0
           };

@@ -16,6 +16,7 @@ import threading
 import time
 import tomllib
 import urllib.request
+import xml.etree.ElementTree as ET
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -427,6 +428,82 @@ def exercise_manual_families(page):
     print("Passed: adding people keeps the selected Windows family or leaves them ungrouped.", flush=True)
 
 
+def exercise_ordered_couple(page, scratch):
+    group_id = archive_call(page, "create_family", {"name": "Elm layout"})["id"]
+    for id, given, surname, order in [
+        ("couple-a", "Alex", "Pine", None),
+        ("couple-y", "Noor", "Elm", 2),
+        ("couple-z", "Mira", "Elm", None),
+        ("couple-child", "Jo", "Pine", None),
+    ]:
+        archive_call(page, "save_person", {
+            "id": id, "given": given, "surname": surname, "gender": "other",
+            "sibling_order": order, "group_id": group_id,
+        })
+    for kind, a, b in [
+        ("spouse", "couple-z", "couple-a"),
+        ("sibling", "couple-z", "couple-y"),
+        ("parent", "couple-z", "couple-child"),
+        ("parent", "couple-a", "couple-child"),
+    ]:
+        archive_call(page, "add_relationship", {"kind": kind, "a": a, "b": b})
+    folder_id = archive_call(page, "create_reunion", {
+        "name": "Elm reunion", "group_ids": [group_id],
+    })["id"]
+    archive_call(page, "set_reunion_founders", {
+        "reunion_id": folder_id, "ids": ["couple-z", "couple-y"],
+    })
+
+    page.locator('[data-tab="search"]:visible').first.click()
+    page.locator("#query").fill("Mira Elm")
+    page.locator(".result").filter(has_text="Mira Elm").click()
+    page.locator('[data-action="edit-person"]').click()
+    dialog = page.locator("#modal")
+    dialog.get_by_label("Sibling order").select_option("1")
+    dialog.get_by_label("Relationship of Alex Pine").select_option("husband")
+    dialog.get_by_role("button", name="Save changes").click()
+    expect(dialog).to_be_hidden()
+
+    ns = {"svg": "http://www.w3.org/2000/svg"}
+
+    def verify_export(view, descendants_below=False):
+        with page.expect_download(timeout=25000) as info:
+            page.get_by_text("Export tree", exact=True).click()
+            page.get_by_role("button", name="SVG vector").click()
+        out = scratch / (view + ".svg")
+        info.value.save_as(out)
+        svg = ET.parse(out).getroot()
+        cards = {}
+        for card in svg.findall("./svg:g[@transform]", ns):
+            labels = [node.text for node in card.findall("svg:text", ns)]
+            if labels:
+                xy = card.get("transform").removeprefix("translate(").removesuffix(")")
+                cards[labels[0]] = (list(map(float, xy.split())), labels)
+        (first_x, first_y), first_labels = cards["Mira Elm"]
+        (husband_x, husband_y), husband_labels = cards["Alex Pine"]
+        (second_x, second_y), second_labels = cards["Noor Elm"]
+        assert first_x < husband_x < second_x and first_y == husband_y == second_y, (view, cards)
+        assert "1st child" in first_labels and "Husband" in husband_labels, (view, cards)
+        assert "2nd child" in second_labels, (view, cards)
+        child_y = cards["Jo Pine"][0][1]
+        assert (child_y > first_y) if descendants_below else (child_y < first_y), (view, cards)
+        gold_lines = svg.findall("./svg:path[@stroke='#C9A96A']", ns)
+        assert sum(d.get("d").endswith(f" H {husband_x:g}") for d in gold_lines) == 2
+
+    page.locator('[data-tab="whole"]:visible').first.click()
+    verify_export("whole-tree")
+    page.locator(f'#directory [data-family="{group_id}"]').click()
+    verify_export("family-tree")
+    page.locator('[data-tab="reunions"]:visible').first.click()
+    page.locator(".folder-card").filter(has_text="Elm reunion").click()
+    page.get_by_role("button", name="Whole families", exact=True).click()
+    verify_export("folder-families")
+    page.get_by_role("button", name="Sibling branches", exact=True).click()
+    page.get_by_label("Show spouses").check()
+    verify_export("sibling-branches", descendants_below=True)
+    print("Passed: sibling order leads the couple and the husband stays beside her in each Windows tree and SVG.", flush=True)
+
+
 def exercise_concurrent_editor(page):
     page.locator('[data-tab="search"]:visible').first.click()
     page.locator("#query").fill("Ada Visit")
@@ -586,6 +663,7 @@ if __name__ == "__main__":
                 exercise_concurrent_editor(page)
                 exercise_search_paging(page)
                 exercise_manual_families(page)
+                exercise_ordered_couple(page, scratch)
             finally:
                 browser.close()
         else:

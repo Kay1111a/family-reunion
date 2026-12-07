@@ -578,6 +578,7 @@ function draw(reset = true) {
     {
       family: g,
       folds: folds(),
+      showKinship: windowsApp,
       groupIndex: new Map(
         (state.tab === 'reunion' ? state.founders : state.meta.families).map((g, i) => [g.id, i])
       )

@@ -95,6 +95,7 @@ export function cardArt(c, selected = false, photos = true) {
     h = c.h,
     x = 0,
     y = 0,
+    kinship = c.spouseLabel || c.childLabel,
     fold = c.hiddenCount > 0;
   const a = [
     { t: 'rect', x: 1, y: 3, w, h, r: 10, fill: '#433C2E', alpha: 0.085 },
@@ -121,7 +122,7 @@ export function cardArt(c, selected = false, photos = true) {
     {
       t: 'text',
       x: 59,
-      y: 29,
+      y: kinship ? 23 : 29,
       s: clipped(fullName(p), 17),
       font: sans,
       size: 14.2,
@@ -131,7 +132,7 @@ export function cardArt(c, selected = false, photos = true) {
     {
       t: 'text',
       x: 59,
-      y: 47,
+      y: kinship ? 40 : 47,
       s: (p.deceased ? '†  ' : '') + lifespan(p),
       font: sans,
       size: 11.8,
@@ -139,16 +140,16 @@ export function cardArt(c, selected = false, photos = true) {
       fill: '#4F5D55'
     }
   ];
-  if (p.partner_only)
+  if (kinship || p.partner_only)
     a.push({
       t: 'text',
       x: 59,
-      y: 60,
-      s: 'Spouse',
+      y: kinship ? 56 : 60,
+      s: kinship || 'Spouse',
       font: sans,
-      size: 9,
-      weight: 600,
-      fill: '#765D2C'
+      size: kinship ? 10.5 : 9,
+      weight: kinship ? 700 : 600,
+      fill: c.spouseLabel || !kinship ? '#765D2C' : '#435A39'
     });
   if (c.hasChildren) {
     a.push({

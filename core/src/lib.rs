@@ -346,7 +346,11 @@ fn whole(db: &dyn Database, p: &Value) -> Result<Value> {
         vec![]
     };
     let persons = db.sql(
-        &format!("SELECT {PERSON_FIELDS} FROM persons p{condition} ORDER BY p.id"),
+        &format!(
+            "SELECT {PERSON_FIELDS},m.role FROM persons p
+             LEFT JOIN family_members m ON m.group_id=p.home_group AND m.person_id=p.id
+             {condition} ORDER BY p.id"
+        ),
         &args,
     )?;
     let relationships = if compact {

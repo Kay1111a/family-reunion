@@ -192,7 +192,16 @@ pub fn whole(db: &dyn Database, p: &Value) -> Result<Value> {
     } else {
         ("", "")
     };
-    let mut persons=query(db,&format!("SELECT {PERSON_FIELDS},h.gid AS folder_home FROM homes h JOIN persons p ON p.id=h.pid{nodes} ORDER BY p.id"),&params)?;
+    let mut persons = query(
+        db,
+        &format!(
+            "SELECT {PERSON_FIELDS},h.gid AS folder_home,m.role FROM homes h
+             JOIN persons p ON p.id=h.pid
+             LEFT JOIN family_members m ON m.group_id=h.gid AND m.person_id=p.id
+             {nodes} ORDER BY p.id"
+        ),
+        &params,
+    )?;
     for person in &mut persons {
         person["home_group"] = person
             .as_object_mut()
@@ -203,7 +212,7 @@ pub fn whole(db: &dyn Database, p: &Value) -> Result<Value> {
     let joins = "FROM relationships r JOIN homes x ON x.pid=r.a JOIN homes y ON y.pid=r.b";
     let relationships = query(
         db,
-        &format!("SELECT r.kind,r.a,r.b {joins}{edges} ORDER BY r.kind,r.a,r.b"),
+        &format!("SELECT r.* {joins}{edges} ORDER BY r.kind,r.a,r.b"),
         &params,
     )?;
     let bridges=query(db,&format!("SELECT COALESCE(x.gid,'__ungrouped') AS ga,COALESCE(y.gid,'__ungrouped') AS gb,r.a,r.b {joins} WHERE r.kind='spouse' AND x.gid IS NOT y.gid"),args)?;
