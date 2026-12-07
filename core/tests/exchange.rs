@@ -1,3 +1,5 @@
+mod support;
+
 use kinfolk_core::{command, db::Sqlite};
 use serde_json::{json, Value};
 
@@ -5,8 +7,7 @@ fn run(db: &Sqlite, cmd: &str, p: Value) -> Value {
     command(db, cmd, &p).unwrap()
 }
 fn sample() -> (Sqlite, Value) {
-    let db = Sqlite::open(":memory:".as_ref()).unwrap();
-    run(&db, "initialize", json!({}));
+    let db = support::legacy_archive();
     let p = json!({"digest":"a".repeat(64),"name":"Visiting family","persons":[
         {"xref":"@I1@","id":"p01","given":"Rain","surname":"Test","gender":"other"},
         {"xref":"@I2@","given":"Tala","surname":"Test","gender":"female"}],

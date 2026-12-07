@@ -1,3 +1,5 @@
+mod support;
+
 use kinfolk_core::{
     command,
     db::{Database, Sqlite},
@@ -17,8 +19,7 @@ fn members(tree: &Value) -> BTreeSet<&str> {
 }
 #[test]
 fn folders_scope_rosters_types_and_whole_families_without_copying_people() {
-    let db = Sqlite::open(":memory:".as_ref()).unwrap();
-    run(&db, "initialize", json!({}));
+    let db = support::legacy_archive();
     let group = run(&db, "create_family", json!({"name":"Visiting relatives"}))["id"].clone();
     run(
         &db,
@@ -119,8 +120,7 @@ fn folders_scope_rosters_types_and_whole_families_without_copying_people() {
 }
 #[test]
 fn migration_copies_an_existing_custom_roster_once_and_keeps_deleted_folders_deleted() {
-    let db = Sqlite::open(":memory:".as_ref()).unwrap();
-    run(&db, "initialize", json!({}));
+    let db = support::legacy_archive();
     db.sql("DELETE FROM meta WHERE key='folder_migration_1'", &[])
         .unwrap();
     db.sql("DELETE FROM reunion_folders", &[]).unwrap();

@@ -1,7 +1,7 @@
 import { call } from './api.js';
 import { esc } from './art.js';
 import { icon } from './icons.js';
-import { fullName, ordinal } from './layout.js';
+import { fullName, ordinal, spouseRole } from './layout.js';
 import { readWorkbook } from './workbook.js';
 const modal = document.getElementById('modal'),
   inner = document.getElementById('modal-inner');
@@ -107,6 +107,40 @@ function makeLookup(input, list, exclude) {
 }
 const pictureInput = (label) =>
   field(label, '<input type="file" name="picture" accept="image/jpeg,image/png,image/webp">', true);
+function spousePosition() {
+  return '<div class="spouse-position" hidden>' +
+    field(
+      'Spouse order',
+      '<select class="spouse-order"><option value="">Unknown</option>' +
+        Array.from(
+          { length: 20 },
+          (_, i) => '<option value="' + (i + 1) + '"></option>'
+        ).join('') +
+        '<option value="custom">Another position…</option></select>'
+    ) +
+    field(
+      'Spouse position',
+      '<input class="custom-spouse-order" type="number" min="1" max="2147483647" step="1">'
+    ) +
+    '</div>';
+}
+function configureSpousePosition(controls, getRole, position) {
+  const select = controls.querySelector('.spouse-order'),
+    custom = controls.querySelector('.custom-spouse-order');
+  select.value = position > 20 ? 'custom' : String(position ?? '');
+  custom.value = position > 20 ? position : '';
+  function sync() {
+    const role = getRole();
+    controls.hidden = select.disabled = !role;
+    for (const option of [...select.options].slice(1, -1))
+      option.textContent = ordinal(Number(option.value)) + ' ' + role;
+    custom.closest('label').hidden = custom.disabled = !role || select.value !== 'custom';
+    custom.required = !custom.disabled;
+  }
+  select.onchange = sync;
+  sync();
+  return { sync, value: () => select.value === 'custom' ? custom.value : select.value };
+}
 export function personForm(
   person,
   group,
@@ -121,7 +155,7 @@ export function personForm(
   } = {}
 ) {
   const p = person || {},
-    gender = p.gender || 'other';
+    gender = p.gender || ({ husband: 'male', wife: 'female' }[context?.spouseRole]) || 'other';
   const shared = context?.sharedParents || [];
   const choices = shared.length
     ? '<fieldset class="parent-choices wide"><legend>Shared parents</legend>' +
@@ -140,6 +174,7 @@ export function personForm(
   const controls =
     (context?.note ? '<p class="form-note wide">' + esc(context.note) + '</p>' : '') +
     choices +
+    (context?.spouseRole ? spousePosition() : '') +
     (folderGroups.length
       ? field(
           'Family group',
@@ -203,10 +238,10 @@ export function personForm(
         '</select>'
     ) +
     field('Birth year', input('born', p.born, 'type="number" min="1" max="9999"')) +
-    field('Death year', input('died', p.died, 'type="number" min="1" max="9999"')) +
     '<label class="checkline"><input type="checkbox" name="deceased" ' +
-    (p.deceased ? 'checked' : '') +
+    (p.deceased || p.died ? 'checked' : '') +
     '>Deceased</label>' +
+    field('Death year', input('died', p.died, 'type="number" min="1" max="9999"')) +
     field('Place', input('place', p.place)) +
     field('Occupation', input('occupation', p.occupation)) +
     field('Biography', area('bio', p.bio), true) +
@@ -215,6 +250,7 @@ export function personForm(
     icon('plus', 14) +
     'Add relationship</button></div><div id="link-rows"></div></div>';
   const linked = [];
+  let selfPosition;
   show(
     context?.title ||
       (person
@@ -234,19 +270,32 @@ export function personForm(
         ...Object.fromEntries(fd),
         photo: (await reducedPhoto(fd.get('picture'))) || p.photo || '',
         deceased: fd.has('deceased'),
+        died: fd.get('died'),
         links: [],
         removed_links: []
       };
       if (payload.sibling_order === 'custom') payload.sibling_order = payload.custom_order;
       delete payload.custom_order;
-      for (const { node, original, getId } of linked) {
-        const type = node.querySelector('select').value;
+      for (const { node, original, getId, choice, position } of linked) {
+        const role = ['wife', 'husband'].includes(choice.value) ? choice.value : '';
+        const type = role ? 'spouse' : choice.value;
         if (original && (!node.isConnected || type !== original.type))
           payload.removed_links.push(original);
-        if (node.isConnected && type !== original?.type) payload.links.push({ id: getId(), type });
+        if (!node.isConnected) continue;
+        const order = role ? position.value() : '';
+        if (type !== original?.type || role !== original.role || order !== original.order) {
+          const link = { id: getId(), type };
+          if (role) Object.assign(link, { role, order });
+          payload.links.push(link);
+        }
       }
       if (parent) payload.links.push({ id: parent.id, type: 'parent' });
-      if (context?.link) payload.links.push(context.link);
+      if (context?.link) {
+        const link = { ...context.link };
+        if (selfPosition)
+          Object.assign(link, { self_role: context.spouseRole, self_order: selfPosition.value() });
+        payload.links.push(link);
+      }
       if (shared.length) {
         const selected = fd.getAll('shared_parent');
         for (const id of selected) payload.links.push({ id, type: 'parent' });
@@ -274,6 +323,18 @@ export function personForm(
   }
   order.onchange = syncOrder;
   syncOrder();
+  const deceased = inner.querySelector('[name="deceased"]'),
+    died = inner.querySelector('[name="died"]');
+  function syncDeathYear() {
+    died.closest('label').hidden = died.disabled = !deceased.checked;
+  }
+  deceased.onchange = syncDeathYear;
+  syncDeathYear();
+  if (context?.spouseRole)
+    selfPosition = configureSpousePosition(
+      inner.querySelector('.spouse-position'),
+      () => context.spouseRole
+    );
   function addRelationshipRow(relative) {
     const node = document.createElement('div');
     node.className = 'lookup-row';
@@ -286,30 +347,40 @@ export function personForm(
         '" placeholder="Find a person…" aria-label="Find relative" required><datalist id="matches-' +
         index +
         '"></datalist>';
+    const role = relative?.relation === 'Spouse' ? spouseRole(relative) : '';
     node.innerHTML =
       '<select aria-label="' +
       esc(relative ? 'Relationship of ' + label : 'Relationship to this person') +
-      '"><option value="parent">Parent</option><option value="spouse">Spouse</option><option value="child">Child</option><option value="sibling">Sibling</option><option value="other">Other relative</option></select>' +
+      '"><option value="parent">Parent</option><option value="husband">Husband</option><option value="wife">Wife</option>' +
+      (relative?.relation === 'Spouse' && !role ? '<option value="spouse">Existing spouse (role unknown)</option>' : '') +
+      '<option value="child">Child</option><option value="sibling">Sibling</option><option value="other">Other relative</option></select>' +
       target +
       '<button type="button" class="soft-button danger" aria-label="' +
       esc(relative ? 'Unlink ' + label : 'Remove relationship row') +
       '">' +
       (relative ? 'Unlink' : icon('x', 15)) +
-      '</button>';
+      '</button>' + spousePosition();
     inner.querySelector('#link-rows').append(node);
     node.querySelector('button').onclick = () => node.remove();
-    if (relative) {
-      const original = {
-        id: relative.id,
-        type: relative.relation === 'Other relative' ? 'other' : relative.relation.toLowerCase()
-      };
-      node.querySelector('select').value = original.type;
-      linked.push({ node, original, getId: () => relative.id });
-    } else {
-      const el = node.querySelector('input');
-      linked.push({ node, getId: makeLookup(el, node.querySelector('datalist'), p.id) });
-      el.focus();
-    }
+    const choice = node.querySelector('select');
+    const original = relative && {
+      id: relative.id,
+      type: relative.relation === 'Other relative' ? 'other' : relative.relation.toLowerCase(),
+      role,
+      order: String(relative.spouse_order ?? '')
+    };
+    if (relative) choice.value = role || original.type;
+    const getRole = () => ['husband', 'wife'].includes(choice.value) ? choice.value : '';
+    const position = configureSpousePosition(
+      node.querySelector('.spouse-position'),
+      getRole,
+      relative?.spouse_order
+    );
+    choice.onchange = position.sync;
+    const el = node.querySelector('input[list]');
+    const getId = relative ? () => relative.id : makeLookup(el, node.querySelector('datalist'), p.id);
+    linked.push({ node, original, getId, choice, position });
+    el?.focus();
   }
   for (const relative of relatives) addRelationshipRow(relative);
   inner.querySelector('#link-person').onclick = () => addRelationshipRow(null);

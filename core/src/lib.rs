@@ -116,16 +116,7 @@ fn upsert_person(db: &dyn Database, p: &Value) -> Result<Value> {
         return Err("Names must be 120 characters or shorter.".into());
     }
     let position = p.get("sibling_order").unwrap_or(&previous["sibling_order"]);
-    let sibling_order = match position {
-        Value::Null => None,
-        Value::String(s) if s.trim().is_empty() => None,
-        v => Some(
-            v.as_i64()
-                .or_else(|| v.as_str()?.trim().parse().ok())
-                .filter(|n| (1..=2147483647).contains(n))
-                .ok_or("Sibling order must be a positive whole number.")?,
-        ),
-    };
+    let sibling_order = ordinal_position(position, "Sibling order")?;
     let gender = string(p, "gender");
     if !["male", "female", "other"].contains(&gender.as_str()) {
         return Err("Choose male, female, or other.".into());
@@ -174,14 +165,66 @@ fn person_link(person: &Value, link: &Value) -> Result<[Value; 3]> {
     }
 }
 const INSERT_LINK: &str = "INSERT OR IGNORE INTO relationships(kind,a,b) VALUES(?,?,?)";
-fn relate(db: &dyn Database, r: &Value) -> Result<()> {
+fn ordinal_position(value: &Value, label: &str) -> Result<Option<i64>> {
+    match value {
+        Value::Null => Ok(None),
+        Value::String(s) if s.trim().is_empty() => Ok(None),
+        v => v
+            .as_i64()
+            .or_else(|| v.as_str()?.trim().parse().ok())
+            .filter(|n| (1..=i64::from(i32::MAX)).contains(n))
+            .map(Some)
+            .ok_or_else(|| format!("{label} must be a positive whole number.")),
+    }
+}
+
+// A spouse has a role and position on the other person's record.
+fn set_spouse(
+    db: &dyn Database,
+    key: &[Value; 3],
+    who: &Value,
+    role: &Value,
+    order: &Value,
+) -> Result<()> {
+    let role = match role.as_str() {
+        Some("husband" | "wife") => role.clone(),
+        Some("") | None if role.is_null() || role == "" => Value::Null,
+        _ => return Err("Choose husband or wife.".into()),
+    };
+    let order = ordinal_position(order, "Spouse position")?;
+    if role.is_null() && order.is_some() {
+        return Err("Choose husband or wife before setting a position.".into());
+    }
+    let side = if &key[1] == who { "a" } else { "b" };
     db.sql(
-        INSERT_LINK,
-        &relationship_key(&string(r, "kind"), &r["a"], &r["b"])?,
+        &format!(
+            "UPDATE relationships SET {side}_role=?,{side}_order=? WHERE kind=? AND a=? AND b=?"
+        ),
+        &[
+            role,
+            json!(order),
+            key[0].clone(),
+            key[1].clone(),
+            key[2].clone(),
+        ],
     )?;
     Ok(())
 }
-const SCHEMA_VERSION: u32 = 4;
+
+fn relate(db: &dyn Database, r: &Value) -> Result<()> {
+    let key = relationship_key(&string(r, "kind"), &r["a"], &r["b"])?;
+    db.sql(INSERT_LINK, &key)?;
+    if key[0] == "spouse" {
+        for (person, role, order) in [("a", "a_role", "a_order"), ("b", "b_role", "b_order")] {
+            if r.get(role).is_some() || r.get(order).is_some() {
+                let who = json!(string(r, person));
+                set_spouse(db, &key, &who, &r[role], &r[order])?;
+            }
+        }
+    }
+    Ok(())
+}
+const SCHEMA_VERSION: u32 = 5;
 
 fn initialize(db: &dyn Database) -> Result<()> {
     let current = first(db, "PRAGMA user_version", &[])?["user_version"]
@@ -227,6 +270,26 @@ fn initialize(db: &dyn Database) -> Result<()> {
             &[],
         )?;
         db.sql("DROP TABLE previous_relationships", &[])?;
+    }
+    let columns = db.sql("PRAGMA table_info(relationships)", &[])?;
+    for side in ["a", "b"] {
+        for (name, definition) in [
+            (
+                format!("{side}_role"),
+                format!("TEXT CHECK({side}_role IN ('husband','wife'))"),
+            ),
+            (
+                format!("{side}_order"),
+                format!("INTEGER CHECK({side}_order>0)"),
+            ),
+        ] {
+            if !columns.iter().any(|c| c["name"] == name) {
+                db.sql(
+                    &format!("ALTER TABLE relationships ADD COLUMN {name} {definition}"),
+                    &[],
+                )?;
+            }
+        }
     }
     let fresh = db
         .sql("SELECT key FROM meta WHERE key='initialized'", &[])?
@@ -298,7 +361,17 @@ fn member_detail(db: &dyn Database, p: &Value) -> Result<Value> {
         &format!("SELECT {PERSON_FIELDS} FROM persons p WHERE p.id=?"),
         std::slice::from_ref(p),
     )?;
-    let relatives=db.sql("SELECT p.id,p.given,p.middle,p.nickname,p.sibling_order,p.surname,p.photo,p.gender,p.born,p.died,p.deceased,p.home_group,CASE WHEN r.kind='spouse' THEN 'Spouse' WHEN r.kind='sibling' THEN 'Sibling' WHEN r.kind='other' THEN 'Other relative' WHEN r.a=? THEN 'Child' ELSE 'Parent' END AS relation FROM relationships r JOIN persons p ON p.id=CASE WHEN r.a=? THEN r.b ELSE r.a END WHERE r.a=? OR r.b=? ORDER BY CASE WHEN r.kind='spouse' THEN 0 ELSE 1 END,p.born,p.id",&[p.clone(),p.clone(),p.clone(),p.clone()])?;
+    let relatives = db.sql(
+        "SELECT p.id,p.given,p.middle,p.nickname,p.sibling_order,p.surname,p.photo,p.gender,p.born,p.died,p.deceased,p.home_group,
+         CASE WHEN r.kind='spouse' THEN 'Spouse' WHEN r.kind='sibling' THEN 'Sibling'
+              WHEN r.kind='other' THEN 'Other relative' WHEN r.a=?1 THEN 'Child' ELSE 'Parent' END AS relation,
+         CASE WHEN r.a=?1 THEN r.b_role ELSE r.a_role END AS spouse_role,
+         CASE WHEN r.a=?1 THEN r.b_order ELSE r.a_order END AS spouse_order
+         FROM relationships r JOIN persons p ON p.id=CASE WHEN r.a=?1 THEN r.b ELSE r.a END
+         WHERE r.a=?1 OR r.b=?1
+         ORDER BY CASE WHEN r.kind='spouse' THEN 0 ELSE 1 END,spouse_order IS NULL,spouse_order,p.born,p.id",
+        std::slice::from_ref(p),
+    )?;
     let memberships=db.sql("SELECT g.id,g.name,m.role FROM family_members m JOIN family_groups g ON g.id=m.group_id WHERE m.person_id=? ORDER BY g.name",std::slice::from_ref(p))?;
     let reunions=db.sql("SELECT f.name FROM reunion_roster r JOIN reunion_folders f ON f.id=r.reunion_id WHERE r.person_id=? ORDER BY f.name", std::slice::from_ref(p))?;
     Ok(json!({"person":person,"relatives":relatives,"memberships":memberships,"reunions":reunions}))
@@ -491,7 +564,19 @@ fn execute(db: &dyn Database, cmd: &str, p: &Value) -> Result<Value> {
                 )?;
             }
             for link in p["links"].as_array().into_iter().flatten() {
-                db.sql(INSERT_LINK, &person_link(&saved, link)?)?;
+                let key = person_link(&saved, link)?;
+                db.sql(INSERT_LINK, &key)?;
+                if key[0] == "spouse" {
+                    for (who, role, order) in [
+                        (&link["id"], "role", "order"),
+                        (&saved, "self_role", "self_order"),
+                    ] {
+                        if link.get(role).is_some() || link.get(order).is_some() {
+                            let who = json!(who.as_str().unwrap_or_default().trim());
+                            set_spouse(db, &key, &who, &link[role], &link[order])?;
+                        }
+                    }
+                }
             }
             if p["reunion_founder"] == true {
                 db.sql(

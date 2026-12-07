@@ -50,7 +50,11 @@ export async function exportWorkbook(group, data) {
   const rels = sheet(book, 'Relationships', [
     ['kind', 'Type', 18],
     ['a', 'From ID', 26],
-    ['b', 'To ID', 26]
+    ['b', 'To ID', 26],
+    ['a_role', 'From spouse role', 20],
+    ['a_order', 'From spouse order', 20],
+    ['b_role', 'To spouse role', 20],
+    ['b_order', 'To spouse order', 20]
   ]);
   const photos = sheet(book, 'Photos', [
     ['id', 'Person ID', 25],
@@ -158,7 +162,15 @@ export async function readWorkbook(file) {
       .trim()
       .toLowerCase(),
     a: String(r['from id'] || '').trim(),
-    b: String(r['to id'] || '').trim()
+    b: String(r['to id'] || '').trim(),
+    ...spouseFields(r, 'from', 'a'),
+    ...spouseFields(r, 'to', 'b')
   }));
   return { persons, relationships };
+}
+
+function spouseFields(row, prefix, side) {
+  const role = String(row[prefix + ' spouse role'] ?? '').trim().toLowerCase();
+  const order = row[prefix + ' spouse order'] ?? '';
+  return role !== '' || order !== '' ? { [side + '_role']: role, [side + '_order']: order } : {};
 }

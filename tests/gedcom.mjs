@@ -53,3 +53,13 @@ test('preserves middle and alternate names, numeric order, and independent sibli
   assert.deepEqual(result.relationships.map(r=>r.kind).sort(), ['other','sibling']);
   assert.throws(()=>parseGedcom(text.replace('_SIBORDER 23','_SIBORDER 0')),/sibling order/);
 });
+
+test('round-trip preserves each partner’s recorded role and order', () => {
+  const persons = [
+    {id:'a',given:'Emery',surname:'Visit',gender:'male'},
+    {id:'b',given:'Mira',surname:'Visit',gender:'female'}
+  ];
+  const edge = {kind:'spouse',a:'a',b:'b',a_role:'husband',a_order:2,b_role:'wife',b_order:3};
+  const imported = parseGedcom(writeGedcom({persons,relationships:[edge]}));
+  assert.deepEqual(imported.relationships,[{...edge,a:'@I1@',b:'@I2@'}]);
+});

@@ -53,7 +53,7 @@ export function parseGedcom(text) {
   const persons = [],
     families = new Map(),
     relationships = [],
-    seen = new Set();
+    seen = new Map();
   let unknownNames = 0;
   function lookup(ref, tag) {
     const record = byId.get(ref);
@@ -75,7 +75,7 @@ export function parseGedcom(text) {
     if (row.tag !== 'INDI' && row.tag !== 'FAM') continue;
     if (!row.ref) throw Error('A person or family is missing a file identifier.');
     if (row.tag === 'FAM') {
-      families.set(row.ref, { partners: new Set(), kids: new Set() });
+      families.set(row.ref, { partners: new Set(), kids: new Set(), spouseDetails: new Map() });
       continue;
     }
     const name = child(row, 'NAME'),
@@ -140,6 +140,16 @@ export function parseGedcom(text) {
       for (const link of row.children.filter((n) => ['HUSB', 'WIFE', 'CHIL'].includes(n.tag))) {
         lookup(link.raw, 'INDI');
         family[link.tag === 'CHIL' ? 'kids' : 'partners'].add(link.raw);
+        if (link.tag === 'CHIL') continue;
+        const role = field(link, '_SPOUSE_ROLE').trim().toLowerCase(),
+          order = field(link, '_SPOUSE_ORDER').trim();
+        if (role || order) {
+          if (!['husband', 'wife'].includes(role))
+            throw Error('Invalid spouse role for ' + link.raw + '.');
+          if (order && (!/^\d+$/.test(order) || Number(order) < 1 || Number(order) > 2147483647))
+            throw Error('Invalid spouse order for ' + link.raw + '.');
+          family.spouseDetails.set(link.raw, { role, order: order ? Number(order) : null });
+        }
       }
     }
   }
@@ -148,15 +158,26 @@ export function parseGedcom(text) {
     if (kind !== 'parent' && a > b) [a, b] = [b, a];
     const key = JSON.stringify([kind, a, b]);
     if (!seen.has(key)) {
-      seen.add(key);
-      relationships.push({ kind, a, b });
+      const edge = { kind, a, b };
+      seen.set(key, edge);
+      relationships.push(edge);
     }
+    return seen.get(key);
   }
   for (const [ref, family] of families) {
     const partners = [...family.partners];
     if (partners.length > 2)
       throw Error('Family ' + ref + ' contains more than two partner slots.');
-    if (partners.length === 2) link('spouse', ...partners);
+    if (partners.length === 2) {
+      const edge = link('spouse', ...partners);
+      for (const side of ['a', 'b']) {
+        const details = family.spouseDetails.get(edge[side]);
+        if (details) {
+          edge[side + '_role'] = details.role;
+          edge[side + '_order'] = details.order;
+        }
+      }
+    }
     for (const parent of partners) for (const kid of family.kids) link('parent', parent, kid);
   }
   return { persons, relationships, unknownNames };
@@ -178,7 +199,7 @@ export function writeGedcom({ persons, relationships }) {
   }
   for (const edge of relationships) {
     if (edge.kind === 'spouse') {
-      family([edge.a, edge.b]);
+      family([edge.a, edge.b]).spouse = edge;
       for (const [a, b] of [
         [edge.a, edge.b],
         [edge.b, edge.a]
@@ -282,8 +303,15 @@ export function writeGedcom({ persons, relationships }) {
     const firstWife =
       people.get(a).gender === 'female' ||
       (b && people.get(b).gender === 'male' && people.get(a).gender !== 'male');
-    lines.push('1 ' + (firstWife ? 'WIFE' : 'HUSB') + ' ' + ids.get(a));
-    if (b) lines.push('1 ' + (firstWife ? 'HUSB' : 'WIFE') + ' ' + ids.get(b));
+    for (const [id, tag] of [[a, firstWife ? 'WIFE' : 'HUSB'], [b, firstWife ? 'HUSB' : 'WIFE']]) {
+      if (!id) continue;
+      lines.push('1 ' + tag + ' ' + ids.get(id));
+      if (f.spouse) {
+        const side = f.spouse.a === id ? 'a' : 'b';
+        emit(2, '_SPOUSE_ROLE', f.spouse[side + '_role']);
+        emit(2, '_SPOUSE_ORDER', f.spouse[side + '_order']);
+      }
+    }
     for (const k of f.kids) lines.push('1 CHIL ' + ids.get(k));
   }
   lines.push('0 TRLR');

@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 pub fn export_tree(db: &dyn Database) -> Result<Value> {
     let persons = db.sql("SELECT id,given,middle,nickname,sibling_order,surname,gender,born,died,deceased,place,occupation,bio FROM persons ORDER BY id", &[])?;
-    let relationships = db.sql("SELECT kind,a,b FROM relationships ORDER BY kind,a,b", &[])?;
+    let relationships = db.sql("SELECT * FROM relationships ORDER BY kind,a,b", &[])?;
     Ok(json!({ "persons": persons, "relationships": relationships }))
 }
 
@@ -68,10 +68,10 @@ pub fn import_tree(db: &dyn Database, payload: &Value) -> Result<Value> {
             ids.get(link[side].as_str().unwrap_or(""))
                 .ok_or("A relationship refers to a missing person.")
         };
-        relate(
-            db,
-            &json!({"kind":link["kind"],"a":resolve("a")?,"b":resolve("b")?}),
-        )?;
+        let mut resolved = link.clone();
+        resolved["a"] = resolve("a")?.clone();
+        resolved["b"] = resolve("b")?.clone();
+        relate(db, &resolved)?;
     }
     grouping::rebuild(db)?;
     Ok(json!({"already_imported":false,"group_id":group,"count":persons.len()}))

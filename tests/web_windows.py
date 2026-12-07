@@ -112,6 +112,8 @@ def upgrade_archive(browser, scratch, ref):
         record = archive_call(page, "get_person", {"id":saved["id"]})
         assert record["person"]["given"] == "Earlier" and record["person"]["sibling_order"] is None
         assert any(r["id"] == "p05" and r["relation"] == "Child" for r in record["relatives"])
+        old = archive_call(page, "get_person", {"id":"p05"})
+        assert any(r["relation"] == "Spouse" and r["spouse_order"] is None for r in old["relatives"])
         page.close()
 
 
@@ -122,11 +124,17 @@ def exercise(page, scratch):
     def gedcom(action):
         page.locator("#heading-actions summary").filter(has_text="GEDCOM").click()
         page.locator('[data-action="' + action + '"]').click()
-    def add(role, given):
+    def add(role, given, position=None):
         page.locator(".relative-tools summary").click()
         page.locator('[data-action="add-' + role + '"]').click()
         dialog.locator('[name="given"]').fill(given)
         dialog.locator('[name="surname"]').fill("Visit")
+        if position:
+            choices = dialog.get_by_label("Spouse order")
+            assert choices.locator("option").all_text_contents()[1:4] == [
+                "1st " + role, "2nd " + role, "3rd " + role
+            ]
+            choices.select_option(str(position))
         dialog.get_by_role("button", name="Add person", exact=True).click()
         expect(dialog).not_to_be_visible()
         expect(page.locator(".record-name")).to_have_text(given + " Visit")
@@ -155,6 +163,41 @@ def exercise(page, scratch):
     expect(page.locator("#title")).to_have_text("Visit family")
     imported = archive_call(page,"search",{"q":"Visit"})["persons"]
     ada = next(p for p in imported if p["given"] == "Ada")
+    group = archive_call(page,"list_families")
+    visit_group = next(g for g in group if g["name"] == "Visit family")["id"]
+    def new_folder(name, with_group=False):
+        page.locator('[data-tab="reunions"]:visible').first.click()
+        page.get_by_role("button",name="New folder",exact=True).click()
+        dialog.get_by_label("Folder name").fill(name)
+        if with_group:
+            dialog.get_by_label("Visit family").check()
+        dialog.get_by_role("button",name="Create folder",exact=True).click()
+        expect(dialog).not_to_be_visible()
+        return next(f for f in archive_call(page,"list_reunions") if f["name"] == name)
+    keep = new_folder("Keep this reunion", True)
+    empty = new_folder("Mistaken empty folder")
+    page.get_by_role("button",name="All reunions").click()
+    delete_empty = page.get_by_role("button",name="Delete folder Mistaken empty folder")
+    delete_empty.click()
+    expect(dialog.get_by_role("heading")).to_have_text("Delete Mistaken empty folder?")
+    dialog.get_by_role("button",name="Cancel").click()
+    expect(delete_empty).to_be_visible()
+    delete_empty.click()
+    dialog.get_by_role("button",name="Delete folder",exact=True).click()
+    expect(delete_empty).to_have_count(0)
+    populated = new_folder("Mistaken populated folder", True)
+    archive_call(page,"set_reunion_founders",{"reunion_id":populated["id"],"ids":[ada["id"]]})
+    page.locator("#folder-nav summary").click()
+    page.get_by_role("button",name="Delete folder",exact=True).click()
+    expect(dialog.get_by_role("heading")).to_have_text("Delete Mistaken populated folder?")
+    dialog.get_by_role("button",name="Delete folder",exact=True).click()
+    expect(page.locator("#title")).to_have_text("Reunions")
+    folders = archive_call(page,"list_reunions")
+    assert empty["id"] not in [f["id"] for f in folders]
+    assert populated["id"] not in [f["id"] for f in folders]
+    assert next(f for f in folders if f["id"] == keep["id"])["group_ids"] == [visit_group]
+    assert archive_call(page,"get_person",{"id":ada["id"]})["person"]["given"] == "Ada"
+    assert len(archive_call(page,"get_family_tree",{"group_id":visit_group})["persons"]) == 3
     # Search is the normal entry point for jumping to any record across folders.
     page.locator('[data-tab="search"]:visible').first.click()
     box = page.locator("#search-page input")
@@ -167,7 +210,41 @@ def exercise(page, scratch):
     expect(dialog.locator(".connection-path li")).to_have_count(2)
     expect(dialog.locator(".connection-path")).to_contain_text("sibling")
     dialog.get_by_role("button", name="Close dialog").click()
-    add("partner","Emery")
+    add("husband","Emery", 2)
+    emery = archive_call(page,"search",{"q":"Emery Visit"})["persons"][0]
+    mira = archive_call(page,"search",{"q":"Mira Visit"})["persons"][0]
+    def spouse(person, relative):
+        record = archive_call(page,"get_person",{"id":person["id"]})
+        return next(r for r in record["relatives"] if r["id"] == relative["id"])
+    assert spouse(mira, emery)["spouse_order"] == 2
+    assert spouse(mira, emery)["spouse_role"] == "husband"
+    page.locator('[data-action="edit-person"]').click()
+    wife = dialog.locator(".lookup-row").filter(has_text="Mira Visit")
+    wife.get_by_role("combobox",name="Relationship of Mira Visit").select_option("wife")
+    order = wife.get_by_label("Spouse order")
+    assert order.locator("option").all_text_contents()[1:4] == ["1st wife","2nd wife","3rd wife"]
+    order.select_option("3")
+    died = dialog.get_by_label("Death year")
+    expect(died).to_be_hidden()
+    dialog.get_by_label("Deceased").check()
+    expect(died).to_be_visible()
+    died.fill("2005")
+    dialog.get_by_role("button",name="Save changes").click()
+    expect(dialog).not_to_be_visible()
+    expect(page.locator(".facts")).to_contain_text("†")
+    expect(page.locator(".facts")).to_contain_text("2005")
+    expect(page.locator(".relative").filter(has_text="Mira Visit")).to_contain_text("3rd wife")
+    page.locator('[data-action="edit-person"]').click()
+    expect(died).to_have_value("2005")
+    dialog.get_by_label("Deceased").uncheck()
+    expect(died).to_be_hidden()
+    expect(died).to_be_disabled()
+    dialog.get_by_role("button",name="Save changes").click()
+    expect(dialog).not_to_be_visible()
+    expect(page.locator(".facts")).not_to_contain_text("2005")
+    expect(page.locator(".facts")).not_to_contain_text("†")
+    assert spouse(emery, mira)["spouse_order"] == 3
+    assert spouse(mira, emery)["spouse_order"] == 2
     connection("Mira Visit")
     expect(dialog.locator(".connection-path")).to_contain_text("partner")
     dialog.get_by_label("Include partners").uncheck()
@@ -187,7 +264,7 @@ def exercise(page, scratch):
     custom.fill("23")
     dialog.locator("#link-person").click()
     new_link = dialog.locator(".lookup-row").last
-    new_link.locator("select").select_option("sibling")
+    new_link.get_by_label("Relationship to this person").select_option("sibling")
     lookup = new_link.get_by_role("combobox",name="Find relative")
     lookup.fill("Ada Visit")
     option = new_link.locator('datalist option[value^="Ada Visit"]')
@@ -201,8 +278,9 @@ def exercise(page, scratch):
     assert alex["sibling_order"] == 23
     page.locator('[data-action="edit-person"]').click()
     row = dialog.locator(".lookup-row").filter(has_text="Ada Visit")
-    assert row.locator("select").input_value() == "sibling"
-    row.locator("select").select_option("other")
+    relation = row.get_by_role("combobox",name="Relationship of Ada Visit")
+    assert relation.input_value() == "sibling"
+    relation.select_option("other")
     dialog.get_by_role("button",name="Save changes").click()
     expect(dialog).not_to_be_visible()
     relatives = archive_call(page,"get_person",{"id":alex["id"]})["relatives"]
@@ -222,6 +300,9 @@ def exercise(page, scratch):
     assert "2 VERS 5.5.1" in text and text.count(" INDI\n") == before + 7
     assert "2 NICK Pip" in text and "1 _SIBORDER 23" in text and "2 RELA sibling" in text
     assert "Nova /Visit/" in text and text.rstrip().endswith("0 TRLR")
+    assert "2 _SPOUSE_ROLE husband" in text and "2 _SPOUSE_ORDER 2" in text
+    assert "2 _SPOUSE_ROLE wife" in text and "2 _SPOUSE_ORDER 3" in text
+    assert "2005" not in text
     preview()
     dialog.get_by_role("button", name="Import people").click()
     expect(dialog).not_to_be_visible()
@@ -229,8 +310,18 @@ def exercise(page, scratch):
     page.reload()
     expect(page.locator("#title")).to_be_visible()
     assert archive_call(page,"archive")["stats"]["people"] == before + 7
+    assert spouse(emery, mira)["spouse_order"] == 3
+    assert populated["id"] not in [f["id"] for f in archive_call(page,"list_reunions")]
+    if page.viewport_size:
+        page.set_viewport_size({"width":375,"height":750})
+        new_folder("Mistaken phone folder")
+        page.get_by_role("button",name="All reunions").click()
+        phone_delete = page.get_by_role("button",name="Delete folder Mistaken phone folder")
+        phone_delete.click()
+        dialog.get_by_role("button",name="Delete folder",exact=True).click()
+        expect(phone_delete).to_have_count(0)
     assert not errors, errors
-    print("Passed: file validation and preview, import, relative creation, sibling and partner paths, export, repeated import and persistence.", flush=True)
+    print("Passed: folder deletion and cancel, archive preservation, spouse order, deceased toggle, relative links, GEDCOM and persistence.", flush=True)
 
 
 if __name__ == "__main__":

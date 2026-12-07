@@ -9,7 +9,10 @@ CREATE TABLE IF NOT EXISTS persons (
 );
 CREATE TABLE IF NOT EXISTS relationships (
  kind TEXT NOT NULL CHECK(kind IN ('parent','spouse','sibling','other')), a TEXT NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
- b TEXT NOT NULL REFERENCES persons(id) ON DELETE CASCADE, CHECK(a<>b), PRIMARY KEY(kind,a,b)
+ b TEXT NOT NULL REFERENCES persons(id) ON DELETE CASCADE,
+ a_role TEXT CHECK(a_role IN ('husband','wife')), b_role TEXT CHECK(b_role IN ('husband','wife')),
+ a_order INTEGER CHECK(a_order>0), b_order INTEGER CHECK(b_order>0),
+ CHECK(a<>b), PRIMARY KEY(kind,a,b)
 );
 CREATE INDEX IF NOT EXISTS relationships_b ON relationships(b);
 CREATE TABLE IF NOT EXISTS family_groups (

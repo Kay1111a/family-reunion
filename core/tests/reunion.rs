@@ -1,10 +1,11 @@
+mod support;
+
 use kinfolk_core::{command, db::Sqlite};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
 fn archive() -> Sqlite {
-    let d = Sqlite::open(std::path::Path::new(":memory:")).unwrap();
-    run(&d, "initialize", json!({}));
+    let d = support::legacy_archive();
     d
 }
 fn run(d: &Sqlite, cmd: &str, p: Value) -> Value {

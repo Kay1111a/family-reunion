@@ -2,7 +2,7 @@ import { call } from './api.js';
 import { icon, crest, brandMark } from './icons.js';
 import { esc } from './art.js';
 import { Tree, download } from './tree.js';
-import { fullName, lifespan, initials, ordinal } from './layout.js';
+import { fullName, lifespan, initials, ordinal, relativeLabel } from './layout.js';
 import {
   personForm,
   reunionFolderForm,
@@ -309,7 +309,7 @@ function renderFolderHome() {
         state.folders
           .map(
             (f) =>
-              '<button class="folder-card" data-open-folder="' +
+              '<article class="folder-tile"><button class="folder-card" data-open-folder="' +
               esc(f.id) +
               '"><span class="folder-spine"></span>' +
               '<span class="folder-kind">' +
@@ -325,7 +325,10 @@ function renderFolderHome() {
               '</span>' +
               '<span class="folder-open">' +
               icon('right', 16) +
-              '</span></button>'
+              '</span></button>' +
+              button('delete-folder', 'Delete folder', 'trash', 'soft-button danger folder-delete',
+                'data-folder-id="' + esc(f.id) + '" aria-label="Delete folder ' + esc(f.name) + '"') +
+              '</article>'
           )
           .join('') +
         '</div>'
@@ -375,7 +378,7 @@ function head() {
       menu(
         icon('more', 18) + '<span class="sr-only">Folder settings</span>',
         item('edit-folder', 'Edit folder', 'edit') +
-          item('delete-folder', 'Delete folder', 'trash'),
+          item('delete-folder', 'Delete folder', 'trash', 'class="danger"'),
         'soft-button'
       );
   }
@@ -669,7 +672,8 @@ function renderDetails() {
         menu(
           icon('plus', 15) + '<span>Add relative</span>' + icon('down', 12),
           item('add-parent', 'Parent', 'people') +
-            item('add-partner', 'Partner', 'people') +
+            item('add-husband', 'Husband', 'people') +
+            item('add-wife', 'Wife', 'people') +
             item('add-child', 'Child', 'people') +
             item('add-sibling', 'Sibling', 'people')
         ) +
@@ -704,7 +708,7 @@ function renderDetails() {
               '<span><strong>' +
               esc(fullName(r)) +
               '</strong><small>' +
-              r.relation +
+              esc(relativeLabel(r)) +
               '</small></span>' +
               icon('right', 13) +
               '</button>'
@@ -980,7 +984,8 @@ function addRelative(role) {
     sharedParents = detail.relatives.filter((r) => r.relation === 'Parent');
   const founder =
     role === 'sibling' && state.tab === 'reunion' && state.founders.some((p) => p.id === anchor.id);
-  const context = { title: 'Add a ' + role + ' of ' + fullName(anchor) };
+  const spouseRole = role === 'husband' || role === 'wife' ? role : null;
+  const context = { title: 'Add a ' + role + ' of ' + fullName(anchor), spouseRole };
   if (role === 'sibling') {
     context.link = { id: anchor.id, type: 'sibling' };
     context.sharedParents = sharedParents;
@@ -989,7 +994,7 @@ function addRelative(role) {
   } else {
     context.link = {
       id: anchor.id,
-      type: { parent: 'child', child: 'parent', partner: 'spouse' }[role]
+      type: spouseRole ? 'spouse' : { parent: 'child', child: 'parent' }[role]
     };
   }
   personForm(
@@ -1011,7 +1016,8 @@ function addRelative(role) {
 }
 const actions = {
   'add-parent': () => addRelative('parent'),
-  'add-partner': () => addRelative('partner'),
+  'add-husband': () => addRelative('husband'),
+  'add-wife': () => addRelative('wife'),
   'add-sibling': () => addRelative('sibling'),
   connection() {
     if (state.detail) connectionForm(state.detail.person, jump);
@@ -1045,8 +1051,10 @@ const actions = {
   'edit-folder'() {
     reunionFolderForm(currentFolder(), state.meta.families, (id) => saveFolder(id, true));
   },
-  'delete-folder'() {
-    const f = currentFolder();
+  'delete-folder'(trigger) {
+    const f = trigger.dataset.folderId
+      ? state.folders.find((folder) => folder.id === trigger.dataset.folderId)
+      : currentFolder();
     if (!f) return;
     confirmForm(
       'Delete ' + f.name + '?',
@@ -1273,7 +1281,7 @@ document.addEventListener('click', async (e) => {
         await select(id, true);
         tree.center(id, true);
       } else await jump(id);
-    } else if (el.dataset.action && actions[el.dataset.action]) await actions[el.dataset.action]();
+    } else if (el.dataset.action && actions[el.dataset.action]) await actions[el.dataset.action](el);
   } catch (e) {
     fail(e);
   }

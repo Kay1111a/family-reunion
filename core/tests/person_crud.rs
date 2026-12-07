@@ -1,3 +1,5 @@
+mod support;
+
 use kinfolk_core::{
     command,
     db::{Database, Sqlite},
@@ -8,8 +10,7 @@ fn run(db: &Sqlite, cmd: &str, p: Value) -> Value {
     command(db, cmd, &p).unwrap()
 }
 fn database() -> Sqlite {
-    let db = Sqlite::open(std::path::Path::new(":memory:")).unwrap();
-    run(&db, "initialize", json!({}));
+    let db = support::legacy_archive();
     db
 }
 fn person(id: &str, given: &str, surname: &str) -> Value {

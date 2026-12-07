@@ -1551,6 +1551,16 @@ dialog::backdrop {
   gap: 23px 18px;
   padding-top: 8px;
 }
+.folder-tile {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  gap: 6px;
+  min-width: 0;
+}
+.folder-delete {
+  justify-self: end;
+  min-height: 36px;
+}
 .folder-card {
   position: relative;
   isolation: isolate;
@@ -1577,16 +1587,16 @@ dialog::backdrop {
   background: var(--accent);
   border-radius: 6px 10px 0 0;
 }
-.folder-card:nth-child(3n + 2) {
+.folder-tile:nth-child(3n + 2) .folder-card {
   border-top-color: var(--gold);
 }
-.folder-card:nth-child(3n + 2) .folder-spine {
+.folder-tile:nth-child(3n + 2) .folder-spine {
   background: var(--gold);
 }
-.folder-card:nth-child(3n) {
+.folder-tile:nth-child(3n) .folder-card {
   border-top-color: #8997af;
 }
-.folder-card:nth-child(3n) .folder-spine {
+.folder-tile:nth-child(3n) .folder-spine {
   background: #8997af;
 }
 .folder-card:hover,
@@ -1634,6 +1644,17 @@ dialog::backdrop {
   border-radius: 11px;
   color: var(--ink);
   background: var(--side);
+}
+.spouse-position {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.spouse-position .field {
+  flex: 1 1 125px;
 }
 .archive-link small {
   display: block;

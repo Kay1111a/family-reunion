@@ -20,6 +20,15 @@ export function ordinal(n) {
     n % 100 >= 11 && n % 100 <= 13 ? 'th' : { 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th';
   return n + suffix;
 }
+export const spouseRole = (r) =>
+  r.spouse_role || ({ male: 'husband', female: 'wife' }[r.gender] ?? '');
+export function relativeLabel(r) {
+  const role = r.relation === 'Spouse' && spouseRole(r);
+  if (!role) return r.relation;
+  return r.spouse_order
+    ? ordinal(r.spouse_order) + ' ' + role
+    : role[0].toUpperCase() + role.slice(1);
+}
 export const fullName = (p) =>
   [p.given, p.middle, p.nickname && '“' + p.nickname + '”', p.surname].filter(Boolean).join(' ');
 export const lifespan = (p) =>

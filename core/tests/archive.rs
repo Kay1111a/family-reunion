@@ -1,12 +1,12 @@
+mod support;
+
 use kinfolk_core::{
     command,
     db::{Database, Sqlite},
 };
 use serde_json::{json, Value};
 fn db() -> Sqlite {
-    let d = Sqlite::open(std::path::Path::new(":memory:")).unwrap();
-    command(&d, "initialize", &json!({})).unwrap();
-    d
+    support::legacy_archive()
 }
 fn run(d: &Sqlite, cmd: &str, p: Value) -> Value {
     command(d, cmd, &p).unwrap()
