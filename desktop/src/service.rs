@@ -41,7 +41,7 @@ fn content_type(file: &str) -> &'static str {
 }
 pub fn start(database_path: &Path) -> Result<Endpoint, String> {
     let db = Sqlite::open(database_path)?;
-    command(&db, "initialize", &json!({}))?;
+    command(&db, "initialize", &json!({"manual_family_groups":true}))?;
     let server = Server::http("127.0.0.1:0").map_err(|e| e.to_string())?;
     let addr = server
         .server_addr()

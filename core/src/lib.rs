@@ -490,6 +490,9 @@ fn execute(db: &dyn Database, cmd: &str, p: &Value) -> Result<Value> {
     match cmd {
         "initialize" => {
             initialize(db)?;
+            if p["manual_family_groups"] == true {
+                grouping::enable_manual_families(db)?;
+            }
             Ok(Value::Null)
         }
         "archive" => Ok(json!({

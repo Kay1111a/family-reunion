@@ -1176,9 +1176,16 @@ const actions = {
         return actions['add-child']();
       return actions['add-founder']();
     }
-    personForm(null, currentGroup(), async (id) => {
-      await refresh(id, true);
-      if (state.tab === 'search') await jump(id);
+    const group = currentGroup();
+    personForm(null, group, async (id) => {
+      if (windowsApp && !group) {
+        await metadata();
+        await jump(id);
+        signal();
+      } else {
+        await refresh(id, true);
+        if (state.tab === 'search') await jump(id);
+      }
       toast('Person added.');
     });
   },

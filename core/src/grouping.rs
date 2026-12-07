@@ -2,7 +2,7 @@ use crate::{
     db::{Database, Result},
     folded, string,
 };
-use serde_json::json;
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 struct Sets(Vec<usize>);
@@ -60,34 +60,64 @@ pub fn rebuild(db: &dyn Database) -> Result<()> {
         .enumerate()
         .map(|(i, s)| (s.as_str(), i))
         .collect();
-    let surnames: Vec<_> = people
+    let relationships = db.sql("SELECT * FROM relationships", &[])?;
+    let edges: Vec<_> = relationships
         .iter()
-        .map(|p| folded(&string(p, "surname")))
+        .map(|r| {
+            (
+                r["kind"].as_str().unwrap(),
+                index[r["a"].as_str().unwrap()],
+                index[r["b"].as_str().unwrap()],
+            )
+        })
         .collect();
-    let mut line = Sets::new(n);
     let mut peers = Sets::new(n);
     let mut parents = Vec::new();
-    let mut surname_parent = vec![false; n];
-    for r in db.sql("SELECT * FROM relationships", &[])? {
-        let (a, b) = (
-            index[r["a"].as_str().unwrap()],
-            index[r["b"].as_str().unwrap()],
-        );
-        if r["kind"] == "spouse" || r["kind"] == "sibling" {
+    for &(kind, a, b) in &edges {
+        if kind == "spouse" || kind == "sibling" {
             peers.join(a, b);
-        } else if r["kind"] == "parent" {
+        } else if kind == "parent" {
             parents.push((a, b));
-        }
-        if r["kind"] != "other" && surnames[a] == surnames[b] {
-            line.join(a, b);
-            if r["kind"] == "parent" {
-                surname_parent[b] = true;
-            }
         }
     }
     let ranks = levels(&parents, &mut peers, n)
         .or_else(|| levels(&parents, &mut Sets::new(n), n))
         .ok_or("An ancestry cycle is not allowed.")?;
+    if db
+        .sql("SELECT 1 FROM meta WHERE key='manual_family_groups'", &[])?
+        .is_empty()
+    {
+        rebuild_lineages(db, &people, &ids, &edges)?;
+    }
+    for (i, rank) in ranks.iter().enumerate() {
+        db.sql(
+            "UPDATE persons SET generation=? WHERE id=? AND generation<>?",
+            &[json!(rank), json!(ids[i]), json!(rank)],
+        )?;
+    }
+    refresh_memberships(db)
+}
+
+fn rebuild_lineages(
+    db: &dyn Database,
+    people: &[Value],
+    ids: &[String],
+    edges: &[(&str, usize, usize)],
+) -> Result<()> {
+    let surnames: Vec<_> = people
+        .iter()
+        .map(|p| folded(&string(p, "surname")))
+        .collect();
+    let mut line = Sets::new(people.len());
+    let mut surname_parent = vec![false; people.len()];
+    for &(kind, a, b) in edges {
+        if kind != "other" && surnames[a] == surnames[b] {
+            line.join(a, b);
+            if kind == "parent" {
+                surname_parent[b] = true;
+            }
+        }
+    }
     let old = db.sql(
         "SELECT id,root_id FROM family_groups WHERE mode='auto' ORDER BY created_at,id",
         &[],
@@ -103,7 +133,7 @@ pub fn rebuild(db: &dyn Database) -> Result<()> {
         .map(|r| string(&r, "person_id"))
         .collect();
     let mut components: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-    for i in 0..n {
+    for i in 0..people.len() {
         components.entry(line.root(i)).or_default().push(i);
     }
     let mut components: Vec<_> = components.into_values().collect();
@@ -197,13 +227,44 @@ pub fn rebuild(db: &dyn Database) -> Result<()> {
         )?;
         db.sql("DELETE FROM family_groups WHERE id=?", &[json!(gid)])?;
     }
-    for (i, rank) in ranks.iter().enumerate() {
-        db.sql(
-            "UPDATE persons SET generation=? WHERE id=? AND generation<>?",
-            &[json!(rank), json!(ids[i]), json!(rank)],
-        )?;
+    Ok(())
+}
+
+pub fn enable_manual_families(db: &dyn Database) -> Result<()> {
+    db.sql(
+        "INSERT OR IGNORE INTO meta VALUES('manual_family_groups','1')",
+        &[],
+    )?;
+    if db
+        .sql("SELECT 1 FROM family_groups WHERE mode='auto' LIMIT 1", &[])?
+        .is_empty()
+    {
+        return Ok(());
     }
-    refresh_memberships(db)
+    // Preserve IDs and memberships of groups with edits or participating reunion folders.
+    db.sql(
+        "UPDATE family_groups SET mode='manual'
+         WHERE mode='auto' AND (
+           name_locked=1 OR description<>'' OR crest_image<>'' OR
+           id IN (SELECT group_id FROM membership_edits) OR
+           id IN (SELECT group_id FROM reunion_groups)
+         )",
+        &[],
+    )?;
+    db.sql(
+        "INSERT OR IGNORE INTO membership_edits(group_id,person_id,role)
+         SELECT l.group_id,l.person_id,'member' FROM lineage l
+         JOIN family_groups g ON g.id=l.group_id WHERE g.mode='manual'",
+        &[],
+    )?;
+    db.sql("DELETE FROM family_groups WHERE mode='auto'", &[])?;
+    db.sql("DELETE FROM lineage", &[])?;
+    refresh_memberships(db)?;
+    db.sql(
+        "UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='revision'",
+        &[],
+    )?;
+    Ok(())
 }
 
 pub fn refresh_memberships(db: &dyn Database) -> Result<()> {

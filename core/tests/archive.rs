@@ -75,6 +75,128 @@ fn manual_membership_and_direct_spouses_only() {
     run(&d, "delete_family", json!({"id":g}));
     assert_eq!(run(&d, "archive", json!({}))["stats"]["people"], 17);
 }
+
+#[test]
+fn manual_archive_adds_people_only_to_chosen_families() {
+    let d = Sqlite::open(":memory:".as_ref()).unwrap();
+    run(&d, "initialize", json!({"manual_family_groups":true}));
+    run(&d, "initialize", json!({}));
+    let family = run(&d, "create_family", json!({"name":"Cedar family"}))["id"].clone();
+    let mut member = person("member", "Rowan", "Vale", 1960);
+    member["group_id"] = family.clone();
+    run(&d, "save_person", member);
+    let mut child = person("child", "Juniper", "Hill", 1990);
+    child["links"] = json!([{"type":"parent","id":"member"}]);
+    run(&d, "save_person", child.clone());
+
+    let tree = run(&d, "get_whole_tree", json!({}));
+    assert_eq!(tree["clusters"].as_array().unwrap().len(), 1);
+    assert_eq!(tree["clusters"][0]["id"], family);
+    assert_eq!(tree["ungrouped"]["n"], 1);
+    assert_eq!(tree["relationships"][0]["kind"], "parent");
+    let detail = run(&d, "get_person", json!({"id":"child"}));
+    assert_eq!(detail["person"]["generation"], 1);
+    assert!(detail["person"]["home_group"].is_null());
+
+    let next = run(&d, "create_family", json!({"name":"Hill family"}))["id"].clone();
+    run(
+        &d,
+        "assign_member",
+        json!({"group_id":next,"person_id":"child"}),
+    );
+    let detail = run(&d, "get_person", json!({"id":"child"}));
+    assert_eq!(detail["person"]["home_group"], next);
+    assert_eq!(
+        run(&d, "list_families", json!({}))
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn windows_upgrade_retires_generated_duplicates_and_keeps_used_families() {
+    let d = Sqlite::open(":memory:".as_ref()).unwrap();
+    run(&d, "initialize", json!({}));
+    let chosen = run(&d, "create_family", json!({"name":"Cedar family"}))["id"].clone();
+    let mut member = person("member", "Rowan", "Vale", 1960);
+    member["group_id"] = chosen.clone();
+    run(&d, "save_person", member);
+    let mut child = person("child", "Juniper", "Hill", 1990);
+    child["links"] = json!([{"type":"parent","id":"member"}]);
+    run(&d, "save_person", child);
+    run(
+        &d,
+        "update_family",
+        json!({"id":"line-child","name":"Hill household"}),
+    );
+    run(&d, "save_person", person("selected", "Blair", "Lake", 1970));
+    let folder = run(
+        &d,
+        "create_reunion",
+        json!({"name":"Homecoming","group_ids":["line-selected"]}),
+    )["id"]
+        .clone();
+    run(&d, "save_person", person("assigned", "Casey", "Pine", 1980));
+    run(
+        &d,
+        "assign_member",
+        json!({"group_id":"line-assigned","person_id":"selected","role":"linked"}),
+    );
+    run(&d, "save_person", person("loose", "Morgan", "Fern", 1985));
+    let before = run(&d, "get_whole_tree", json!({}));
+    assert!(before["clusters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|g| g["id"] == "line-member"));
+
+    run(&d, "initialize", json!({"manual_family_groups":true}));
+    run(&d, "initialize", json!({"manual_family_groups":true}));
+    let after = run(&d, "get_whole_tree", json!({}));
+    assert_eq!(after["stats"]["people"], before["stats"]["people"]);
+    assert_eq!(after["relationships"], before["relationships"]);
+    let groups = after["clusters"].as_array().unwrap();
+    let ids: std::collections::BTreeSet<_> =
+        groups.iter().map(|g| g["id"].as_str().unwrap()).collect();
+    assert_eq!(
+        ids,
+        std::collections::BTreeSet::from([
+            chosen.as_str().unwrap(),
+            "line-child",
+            "line-selected",
+            "line-assigned"
+        ])
+    );
+    assert!(groups.iter().all(|g| g["mode"] == "manual"));
+    assert_eq!(
+        run(&d, "get_person", json!({"id":"member"}))["person"]["home_group"],
+        chosen
+    );
+    assert_eq!(
+        run(&d, "get_person", json!({"id":"child"}))["person"]["home_group"],
+        "line-child"
+    );
+    assert!(run(&d, "get_person", json!({"id":"loose"}))["person"]["home_group"].is_null());
+    let kept = run(&d, "get_family_tree", json!({"group_id":"line-assigned"}));
+    assert!(kept["persons"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|p| p["id"] == "selected" && p["role"] == "linked"));
+    let folders = run(&d, "list_reunions", json!({}));
+    assert_eq!(
+        folders
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["id"] == folder)
+            .unwrap()["group_ids"],
+        json!(["line-selected"])
+    );
+    assert!(d.sql("PRAGMA foreign_key_check", &[]).unwrap().is_empty());
+}
 #[test]
 fn root_stability_cycle_rollback_and_multiparent_dates() {
     let d = db();

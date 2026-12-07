@@ -394,6 +394,39 @@ def exercise_desktop_layout(page):
     print("Passed: Windows sidebar, light and dark themes, and compact window navigation.", flush=True)
 
 
+def exercise_manual_families(page):
+    dialog = page.locator("#modal")
+    nav = page.locator(".top-tabs")
+
+    def create_person(given, surname):
+        page.locator(".add-main").click()
+        dialog.get_by_label("Given name").fill(given)
+        dialog.get_by_label("Surname", exact=True).fill(surname)
+        dialog.get_by_role("button", name="Add person", exact=True).click()
+        expect(dialog).to_be_hidden()
+        expect(page.locator(".record-name")).to_have_text(given + " " + surname)
+        return archive_call(page, "search", {"q": given + " " + surname})["persons"][0]
+
+    nav.get_by_role("button", name="Families", exact=True).click()
+    page.locator("#directory [data-action=new-family]").click()
+    dialog.get_by_label("Family name").fill("Cedar group")
+    dialog.get_by_role("button", name="Create family", exact=True).click()
+    expect(page.locator("#title")).to_have_text("Cedar group")
+    expect(dialog).to_be_hidden()
+    before = archive_call(page, "list_families")
+    group = next(g for g in before if g["name"] == "Cedar group")
+    member = create_person("Rowan", "Vale")
+    assert member["home_group"] == group["id"]
+    expect(page.locator("#inspector .family-chip")).to_have_text("Cedar group")
+
+    nav.get_by_role("button", name="Whole family", exact=True).click()
+    loose = create_person("Juniper", "Hill")
+    assert loose["home_group"] is None
+    expect(page.locator("#inspector .family-chip")).to_have_count(0)
+    assert [g["id"] for g in archive_call(page, "list_families")] == [g["id"] for g in before]
+    print("Passed: adding people keeps the selected Windows family or leaves them ungrouped.", flush=True)
+
+
 def exercise_concurrent_editor(page):
     page.locator('[data-tab="search"]:visible').first.click()
     page.locator("#query").fill("Ada Visit")
@@ -552,6 +585,7 @@ if __name__ == "__main__":
                 page.set_viewport_size({"width": 1330, "height": 845})
                 exercise_concurrent_editor(page)
                 exercise_search_paging(page)
+                exercise_manual_families(page)
             finally:
                 browser.close()
         else:
