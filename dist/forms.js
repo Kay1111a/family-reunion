@@ -525,6 +525,7 @@ export function importForm(group, onSave) {
 }
 
 export function reunionFolderForm(folder, groups, onSave) {
+  const showType = !window.KINFOLK_NATIVE;
   const selected = new Set(folder?.group_ids || []);
   const choices = groups
     .map(
@@ -550,21 +551,25 @@ export function reunionFolderForm(folder, groups, onSave) {
         ),
         true
       ) +
-      field(
-        'Reunion type',
-        input('kind', folder?.kind ?? 'Family reunion', 'maxlength="80" list="reunion-types"') +
-          '<datalist id="reunion-types"><option>Family reunion</option><option>Sibling reunion</option><option>Clan reunion</option><option>Homecoming</option></datalist>',
-        true
-      ) +
+      (showType
+        ? field(
+            'Reunion type',
+            input('kind', folder?.kind ?? 'Family reunion', 'maxlength="80" list="reunion-types"') +
+              '<datalist id="reunion-types"><option>Family reunion</option><option>Sibling reunion</option><option>Clan reunion</option><option>Homecoming</option></datalist>',
+            true
+          )
+        : '') +
       '<fieldset class="wide folder-groups"><legend>Participating families</legend><p class="form-note">Choose any family groups to include. Starting siblings and their descendants also bring their family groups.</p>' +
       (choices || '<p class="form-note">You can create family groups from the Families tab.</p>') +
       '</fieldset></div>' +
       buttons(folder ? 'Save changes' : 'Create folder') +
       '</form>',
     async (fd) => {
+      const name = fd.get('name').trim();
+      if (!name) throw Error('Enter a folder name.');
       const payload = {
-        name: fd.get('name'),
-        kind: fd.get('kind'),
+        name,
+        kind: showType ? fd.get('kind') : folder?.kind,
         group_ids: fd.getAll('group_id')
       };
       if (folder) Object.assign(payload, { id: folder.id, version: folder.version });

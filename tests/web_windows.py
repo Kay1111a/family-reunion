@@ -127,6 +127,7 @@ def upgrade_archive(browser, scratch, ref):
 
 
 def exercise(page, scratch, version=VERSION):
+    windows = version == DESKTOP_VERSION
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     dialog = page.locator("#modal")
@@ -182,12 +183,39 @@ def exercise(page, scratch, version=VERSION):
         page.locator('[data-tab="reunions"]:visible').first.click()
         page.get_by_role("button",name="New folder",exact=True).click()
         dialog.get_by_label("Folder name").fill(name)
+        if windows:
+            expect(dialog.get_by_label("Reunion type")).to_have_count(0)
+        else:
+            expect(dialog.get_by_label("Reunion type")).to_have_value("Family reunion")
         if with_group:
             dialog.get_by_label("Visit family").check()
         dialog.get_by_role("button",name="Create folder",exact=True).click()
         expect(dialog).not_to_be_visible()
         return next(f for f in archive_call(page,"list_reunions") if f["name"] == name)
     keep = new_folder("Keep this reunion", True)
+    if windows:
+        assert keep["kind"] == "Family reunion"
+        archive_call(page, "update_reunion", {
+            "id": keep["id"], "name": keep["name"], "kind": "Clan reunion", "version": keep["version"]
+        })
+        page.reload()
+        expect(page.locator("#title")).to_have_text(keep["name"])
+        expect(page.locator("#family-kicker")).to_be_hidden()
+        page.locator("#folder-nav summary").click()
+        page.get_by_role("button", name="Edit folder", exact=True).click()
+        expect(dialog.get_by_label("Reunion type")).to_have_count(0)
+        expect(dialog.get_by_label("Visit family")).to_be_checked()
+        dialog.get_by_label("Folder name").fill("Renamed reunion")
+        dialog.get_by_role("button", name="Save changes").click()
+        expect(dialog).not_to_be_visible()
+        saved = next(f for f in archive_call(page, "list_reunions") if f["id"] == keep["id"])
+        assert saved["name"] == "Renamed reunion" and saved["kind"] == "Clan reunion"
+        assert saved["group_ids"] == [visit_group]
+        page.get_by_role("button", name="All reunions").click()
+        tile = page.locator(".folder-card").filter(has_text="Renamed reunion")
+        expect(tile).to_be_visible()
+        expect(tile).not_to_contain_text("Clan reunion")
+        print("Passed: Windows folder forms use the name and family groups and preserve older folders.", flush=True)
     empty = new_folder("Mistaken empty folder")
     page.get_by_role("button",name="All reunions").click()
     delete_empty = page.get_by_role("button",name="Delete folder Mistaken empty folder")

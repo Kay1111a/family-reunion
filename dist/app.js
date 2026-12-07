@@ -19,6 +19,7 @@ import { exportWorkbook } from './workbook.js';
 const $ = (q) => document.querySelector(q),
   $$ = (q) => Array.from(document.querySelectorAll(q));
 const webOrWindows = !window.familyReunionAndroid;
+const windowsApp = !!window.KINFOLK_NATIVE;
 const tabs = [
   ['reunions', 'folder', 'Reunions'],
   ['whole', 'network', 'Whole family'],
@@ -224,7 +225,7 @@ function nav() {
           '<span><span class="group-name">' +
           esc(f.name) +
           '</span><span class="group-count">' +
-          esc(f.kind) +
+          esc(windowsApp ? plural(f.member_count, 'member') : f.kind) +
           '</span></span></button>'
       )
       .join('');
@@ -315,7 +316,7 @@ function renderFolderHome() {
               '"><span class="folder-spine"></span>' +
               '<span class="folder-kind">' +
               icon('folder', 19) +
-              esc(f.kind) +
+              (windowsApp ? '' : esc(f.kind)) +
               '</span>' +
               '<strong>' +
               esc(f.name) +
@@ -419,8 +420,9 @@ function head() {
             : 'Whole family';
   $('.add-main').innerHTML =
     icon('plus', 17) + '<span>' + (reunion ? 'Add relative' : 'Add person') + '</span>';
-  $('#family-kicker').hidden = !family && !insideFolder();
-  if (insideFolder()) {
+  const showFolderContext = insideFolder() && (!windowsApp || founder);
+  $('#family-kicker').hidden = !family && !showFolderContext;
+  if (showFolderContext) {
     $('#family-kicker').className = 'family-kicker';
     $('#family-kicker').innerHTML = icon('folder', 14) + esc(founder ? folder.name : folder.kind);
   }

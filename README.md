@@ -6,13 +6,13 @@ Family Reunion is an offline family archive for Android, Windows and the web. Ea
 
 ## Organize reunions
 
-Open **Reunions → New folder**, enter a name and a reunion type, and select any participating family groups. You can enter your own type, such as a cousins’ gathering or a clan homecoming. A folder can start empty.
+Open **Reunions → New folder**, enter a name such as “Cousins’ gathering” or “Clan homecoming,” and select any participating family groups. A folder can start empty. The web app also offers an optional reunion type.
 
 To remove a folder, select **Delete folder** on its card in **Reunions** and confirm. You can also delete it from **Folder settings** inside the folder. This removes the folder and its starting-sibling list. People, relationships, family groups and other reunion folders stay in the archive.
 
 Each folder offers **Sibling branches** and **Whole families**. The first follows the selected brothers and sisters through their children and later generations. The second combines their family groups and any additional groups selected for that gathering. A relative can take part in several reunions and keeps one person record. **Whole family** in the main navigation opens the entire archive.
 
-Use **Folder settings → Edit folder** to rename the gathering, change its type or choose groups. **Delete folder** removes that gathering and its sibling list. The relatives and their relationships remain available in other folders and in the archive. When you update the app, your existing reunion becomes the **Family reunion** folder with its saved starting siblings.
+Use **Folder settings → Edit folder** to rename the gathering or choose its participating groups. **Delete folder** removes that gathering and its sibling list. The relatives and their relationships remain available in other folders and in the archive. When you update from an archive that predates folders, your existing reunion becomes the **Family reunion** folder with its saved starting siblings.
 
 ## Start a reunion tree
 
