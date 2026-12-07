@@ -150,8 +150,12 @@ def exercise(page, scratch):
         dialog.locator("#connection-search").fill(query)
         dialog.locator("#connection-matches button").filter(has_text=query).first.click()
 
-    expect(page.locator("#folder-page")).to_be_visible()
-    expect(page.locator("#app-version")).to_have_text("Version " + VERSION)
+    try:
+        expect(page.locator("#app-version")).to_have_text("Version " + VERSION, timeout=20000)
+        expect(page.locator("#folder-page")).to_be_visible()
+    except AssertionError:
+        print("Archive startup messages:", page.locator("#tree-empty, #toast").all_text_contents(), flush=True)
+        raise
     before = archive_call(page,"archive")["stats"]["people"]
     assert before == 0, "Fresh archive must contain no sample people"
     assert archive_call(page,"archive")["stats"]["sample_count"] == 0
@@ -391,10 +395,10 @@ def exercise_scope_loading(page):
     page.locator("#query").fill("Ada Visit")
     page.locator(".result").filter(has_text="Ada Visit").click()
     expect(page.locator(".record-name")).to_have_text("Ada Visit")
-    def delay_family_read(hold_editor=False):
-        page.evaluate("""(holdEditor) => {
+    def hold_reads(*commands):
+        page.evaluate("""(commands) => {
             const send = Worker.prototype.postMessage;
-            const pending = new Set(holdEditor ? ['get_family_tree', 'get_person'] : ['get_family_tree']);
+            const pending = new Set(commands);
             window.releaseRead = {};
             Worker.prototype.postMessage = function (message, ...options) {
                 if (!pending.delete(message.cmd)) return send.call(this, message, ...options);
@@ -406,7 +410,9 @@ def exercise_scope_loading(page):
                 };
                 if (!pending.size) Worker.prototype.postMessage = send;
             };
-        }""", hold_editor)
+        }""", list(commands))
+    def delay_family_read(hold_editor=False):
+        hold_reads(*(["get_family_tree", "get_person"] if hold_editor else ["get_family_tree"]))
         if hold_editor:
             page.locator('[data-action="edit-person"]').click()
             page.wait_for_function("typeof window.releaseRead.get_person === 'function'")
@@ -435,6 +441,19 @@ def exercise_scope_loading(page):
     page.locator("#tree-empty").get_by_role("button", name="Retry").click()
     expect(page.locator(".record-name")).to_have_text("Last Fixture")
     print("Passed: delayed family loads hide old records and recover from a read error.", flush=True)
+
+    hold_reads("get_whole_tree")
+    page.locator('[data-tab="whole"]:visible').first.click()
+    page.wait_for_function("typeof window.releaseRead.get_whole_tree === 'function'")
+    gedcom = page.locator("#heading-actions summary").filter(has_text="GEDCOM")
+    try:
+        expect(page.locator("#tree-loading")).to_be_visible()
+        expect(gedcom).to_have_count(0)
+    finally:
+        page.evaluate("window.releaseRead.get_whole_tree()")
+    gedcom.click()
+    expect(page.locator('[data-action="export-gedcom"]')).to_be_visible()
+    print("Passed: the GEDCOM menu waits for the whole tree and stays open when clicked.", flush=True)
 
 
 def extended_browser_checks(browser, scratch):

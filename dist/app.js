@@ -377,12 +377,14 @@ function head() {
         )
         .join('') +
       '</nav>' +
-      menu(
-        icon('more', 18) + '<span class="sr-only">Folder settings</span>',
-        item('edit-folder', 'Edit folder', 'edit') +
-          item('delete-folder', 'Delete folder', 'trash', 'class="danger"'),
-        'soft-button'
-      );
+      (state.data || state.treeError
+        ? menu(
+            icon('more', 18) + '<span class="sr-only">Folder settings</span>',
+            item('edit-folder', 'Edit folder', 'edit') +
+              item('delete-folder', 'Delete folder', 'trash', 'class="danger"'),
+            'soft-button'
+          )
+        : '');
   }
   orientation();
   const reunion = state.tab === 'reunion',
@@ -469,7 +471,7 @@ function head() {
         item('export-svg', 'SVG vector', 'vector') + item('export-png', 'PNG image', 'picture'),
         'btn heading-export'
       );
-  if (webOrWindows && state.tab === 'whole')
+  if (webOrWindows && state.tab === 'whole' && !waitingForTree)
     $('#heading-actions').insertAdjacentHTML('afterbegin', gedcomMenu());
   $('#map-panel').hidden = search;
   $('#search-page').hidden = !search;
