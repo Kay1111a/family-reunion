@@ -35,7 +35,9 @@ async function newLink(doc, id, type) {
     [...row.querySelectorAll('option')].find((o) => o.value.endsWith(' · ' + id));
   await until(choice, 'person lookup ' + id);
   input.value = choice().value;
-  row.querySelector('select').value = type;
+  const select = row.querySelector('select');
+  select.value = type;
+  select.dispatchEvent(new Event('change', { bubbles: true }));
 }
 async function search(doc, name) {
   const nav = doc.defaultView.matchMedia('(max-width:767px)').matches
@@ -70,7 +72,7 @@ async function run() {
   doc.querySelector('[name=given]').value = 'Mara';
   doc.querySelector('[name=surname]').value = 'Testfamily';
   await newLink(doc, 'p05', 'parent');
-  await newLink(doc, 'p08', 'spouse');
+  await newLink(doc, 'p08', 'wife');
   save(doc);
   await until(
     () =>
@@ -83,8 +85,11 @@ async function run() {
     'Create and read a person with two relatives'
   );
   action(doc, 'edit-person');
+  await until(() => doc.querySelector('#modal').open, 'open editor');
   const rows = [...doc.querySelectorAll('#link-rows .lookup-row')];
-  rows.find((el) => el.textContent.includes('Andrés')).querySelector('select').value = 'spouse';
+  const relationship = rows.find((el) => el.textContent.includes('Andrés')).querySelector('select');
+  relationship.value = 'husband';
+  relationship.dispatchEvent(new Event('change', { bubbles: true }));
   rows
     .find((el) => el.textContent.includes('Clara'))
     .querySelector('button')
@@ -99,7 +104,7 @@ async function run() {
   );
   check(
     doc.querySelectorAll('.relative').length === 1 &&
-      doc.querySelector('.relative').textContent.includes('Spouse'),
+      doc.querySelector('.relative').textContent.includes('Husband'),
     'Rename, change a relationship, and unlink another relative in one save'
   );
 
@@ -107,6 +112,7 @@ async function run() {
     other = second.contentDocument;
   await openPerson(other, 'Maria Testfamily');
   action(other, 'edit-person');
+  await until(() => other.querySelector('#modal').open, 'open editor in second window');
   frame.width = '390';
   await openPerson(doc, 'Maria Testfamily');
   await until(() => doc.querySelector('.inspector.open'), 'mobile detail sheet');

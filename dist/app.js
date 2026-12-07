@@ -36,6 +36,7 @@ const state = {
   focus: null,
   meta: { families: [], stats: {} },
   data: null,
+  treeError: null,
   detail: null,
   selected: null,
   folds: new Map(),
@@ -349,6 +350,7 @@ function head() {
   $('#folder-nav').hidden = !insideFolder();
   $('.add-main').dataset.action = home ? 'create-folder' : 'add';
   if (home) {
+    $('.add-main').disabled = false;
     $('.add-main').innerHTML = icon('plus', 17) + '<span>New folder</span>';
     renderFolderHome();
     return;
@@ -388,6 +390,18 @@ function head() {
   const g = currentGroup(),
     family = state.tab === 'families' && g,
     search = state.tab === 'search';
+  const waitingForTree = !search && !state.data;
+  $('.add-main').disabled = waitingForTree;
+  $('#stage').classList.toggle('stage-loading', waitingForTree);
+  $('#map-settings').hidden = waitingForTree;
+  if (waitingForTree) {
+    const box = $('#tree-empty');
+    box.innerHTML = state.treeError
+      ? '<p role="alert">Could not open this tree. ' + esc(state.treeError) + '</p>' +
+        button('retry-tree', 'Retry', 'right')
+      : '<div id="tree-loading" role="status">Loading family tree…</div>';
+    box.hidden = false;
+  }
   $('#title').textContent = reunion
     ? founder
       ? fullName(founder) + '’s branch'
@@ -446,7 +460,7 @@ function head() {
   $('#stats').innerHTML = fields
     .map(([name, k]) => '<span>' + icon(k, 13) + name + '</span>')
     .join('');
-  $('#heading-actions').innerHTML = search
+  $('#heading-actions').innerHTML = search || waitingForTree
     ? ''
     : menu(
         icon('download', 15) +
@@ -459,7 +473,7 @@ function head() {
     $('#heading-actions').insertAdjacentHTML('afterbegin', gedcomMenu());
   $('#map-panel').hidden = search;
   $('#search-page').hidden = !search;
-  $('#family-tools').hidden = !family && !reunion;
+  $('#family-tools').hidden = waitingForTree || (!family && !reunion);
   $('#family-tools').className = 'family-tools';
   if (reunion) {
     $('#family-tools').innerHTML =
@@ -527,7 +541,9 @@ function head() {
       state.data?.compact && (state.tab === 'whole' || state.tab === 'folder-families')
         ? '<label class="focus-select">Expanded family<select aria-label="Expanded family">' +
           [
-            ...(state.tab === 'folder-families' ? state.data.clusters : state.meta.families),
+            ...state.data.clusters.filter((g) =>
+              state.tab === 'folder-families' ? g.home_count > 0 : g.primary_count > 0
+            ),
             ...(state.data.ungrouped?.n ? [{ id: '__ungrouped', name: 'Ungrouped' }] : [])
           ]
             .map(
@@ -816,34 +832,44 @@ async function go(tab, group = null, force = false, settings = {}) {
   if (settings.history && location.hash && location.hash !== url)
     history.replaceState(null, '', url);
   state.data = null;
+  state.treeError = null;
+  state.detail = null;
+  renderDetails();
   nav();
   head();
   if (tab === 'reunions' || tab === 'search') {
     state.detailEpoch++;
     state.selected = null;
-    state.detail = null;
-    renderDetails();
     if (tab === 'search') await searchPage();
     return;
   }
-  const data =
+  const load =
     tab === 'reunion'
-      ? await call('get_reunion_tree', {
+      ? call('get_reunion_tree', {
           reunion_id: state.folderId,
           founder_id: state.reunionBranch,
           show_partners: !!prefs.reunionPartners
         })
       : tab === 'folder-families'
-        ? await call('get_reunion_families', {
+        ? call('get_reunion_families', {
             reunion_id: state.folderId,
             compact: true,
             focus_id: state.focus
           })
         : tab === 'whole'
-          ? await call('get_whole_tree', { compact: true, focus_id: state.focus })
+          ? call('get_whole_tree', { compact: true, focus_id: state.focus })
           : state.group
-            ? await call('get_family_tree', { group_id: state.group })
+            ? call('get_family_tree', { group_id: state.group })
             : { persons: [], relationships: [], linked_families: [] };
+  let data;
+  try {
+    data = await load;
+  } catch (error) {
+    if (epoch !== state.epoch) return;
+    state.treeError = error.message || String(error);
+    head();
+    return;
+  }
   if (epoch !== state.epoch) return;
   state.data = data;
   if (tab === 'folder-families') nav();
@@ -933,9 +959,12 @@ async function searchPage() {
 }
 async function searchResults(append = false) {
   const ticket = ++state.searchEpoch,
+    offset = append ? state.searchOffset : 0,
     query = state.query;
-  const r = await call('search', { q: query, offset: state.searchOffset });
+  if (!append) $('#more-results').replaceChildren();
+  const r = await call('search', { q: query, offset });
   if (ticket !== state.searchEpoch || state.tab !== 'search') return;
+  state.searchOffset = offset + r.persons.length;
   $('#results-count').textContent = plural(r.total, query ? 'result' : 'person').replace(
     /persons$/,
     'people'
@@ -964,7 +993,7 @@ async function searchResults(append = false) {
       html ||
       '<div class="empty-search">' + icon('search', 25) + '<p>No matching people.</p></div>';
   $('#more-results').innerHTML =
-    state.searchOffset + r.persons.length < r.total
+    state.searchOffset < r.total
       ? button('more-results', 'More results', 'down', 'soft-button')
       : '';
 }
@@ -1110,6 +1139,10 @@ const actions = {
     );
   },
   'open-side': showSide,
+  async 'retry-tree'() {
+    await metadata();
+    await go(state.tab, activeScope(), true, { history: true });
+  },
   'close-side': closeSide,
   'close-detail': () => closeDetail(),
   plus: () => tree.zoom(1.24),
@@ -1145,18 +1178,21 @@ const actions = {
       toast('Person added.');
     });
   },
-  'edit-person'() {
-    const detail = state.detail;
-    if (detail)
-      personForm(
-        detail.person,
-        null,
-        async (id) => {
-          await refresh(id, true);
-          toast('Person updated.');
-        },
-        { relatives: detail.relatives }
-      );
+  async 'edit-person'() {
+    const id = state.detail?.person.id;
+    if (!id) return;
+    const { epoch, detailEpoch } = state;
+    const detail = await call('get_person', { id });
+    if (epoch !== state.epoch || detailEpoch !== state.detailEpoch || $('#modal').open) return;
+    personForm(
+      detail.person,
+      null,
+      async (id) => {
+        await refresh(id, true);
+        toast('Person updated.');
+      },
+      { relatives: detail.relatives, editToken: detail.edit_token }
+    );
   },
   'delete-person'() {
     const person = state.detail?.person;
@@ -1234,9 +1270,14 @@ const actions = {
     await tree.export('png', $('#title').textContent);
     toast('PNG tree exported.');
   },
-  async 'more-results'() {
-    state.searchOffset += 75;
-    await searchResults(true);
+  async 'more-results'(trigger) {
+    if (trigger.disabled) return;
+    trigger.disabled = true;
+    try {
+      await searchResults(true);
+    } finally {
+      trigger.disabled = false;
+    }
   },
   sample() {
     sampleForm(state.meta.stats.sample_count, async () => {

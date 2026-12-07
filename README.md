@@ -86,3 +86,5 @@ Copy the resulting kinfolk_core.wasm to dist/vendor/kinfolk-core.wasm after chan
 The Rust tests cover sibling rosters, branches with changed surnames, shared descendants, transactional edits, genealogy, membership scope, independent surname lineages, stable roots, cycle rollback, durable storage, native commands, and large imports. Browser checks use an isolated database, generate PNG, SVG and XLSX files, verify image pixels, and exercise concurrent edits, mobile, tablet and desktop layouts. The included pan-and-zoom benchmark renders 576 portrait cards and reports both display cadence and renderer time.
 
 To run those checks locally, execute python scripts/prepare-browser-checks.py, serve dist and open /qa.html. Open /qa-person-crud.html for the isolated two-window record editing and deletion checks. Remove the temporary test routes with python scripts/prepare-browser-checks.py --clean.
+
+With Playwright and its Chromium browser installed, run `python tests/web_windows.py --extended` for the full browser regression suite. The Web and Windows workflow runs the browser suite and checks the packaged Windows application before publishing.

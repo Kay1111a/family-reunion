@@ -18,6 +18,41 @@ fn person(id: &str, given: &str, surname: &str) -> Value {
 }
 
 #[test]
+fn editing_tokens_detect_record_and_spouse_changes() {
+    let db = Sqlite::open(":memory:".as_ref()).unwrap();
+    run(&db, "initialize", json!({}));
+    let mut alex = person("alex", "Alex", "Fixture");
+    let river = person("river", "River", "Fixture");
+    run(&db, "save_person", alex.clone());
+    run(&db, "save_person", river.clone());
+    let detail = || run(&db, "get_person", json!({"id":"alex"}));
+
+    alex["edit_token"] = detail()["edit_token"].clone();
+    alex["place"] = json!("First change");
+    run(&db, "update_person", alex.clone());
+    alex["place"] = json!("Stale change");
+    assert!(command(&db, "update_person", &alex).is_err());
+    assert_eq!(detail()["person"]["place"], "First change");
+
+    alex["edit_token"] = detail()["edit_token"].clone();
+    let mut river = river;
+    river["bio"] = json!("Unrelated record change");
+    run(&db, "update_person", river);
+    alex["place"] = json!("Second change");
+    run(&db, "update_person", alex.clone());
+
+    alex["edit_token"] = detail()["edit_token"].clone();
+    run(
+        &db,
+        "add_relationship",
+        json!({"kind":"spouse","a":"river","b":"alex","a_role":"wife","a_order":2}),
+    );
+    alex["removed_links"] = json!([{"id":"river","type":"spouse"}]);
+    assert!(command(&db, "update_person", &alex).is_err());
+    assert_eq!(detail()["relatives"][0]["spouse_order"], 2);
+}
+
+#[test]
 fn removing_one_person_preserves_relatives_and_cleans_every_reference() {
     let db = database();
     let tree = run(&db, "get_whole_tree", json!({}));

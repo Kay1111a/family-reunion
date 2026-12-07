@@ -141,3 +141,48 @@ fn migration_copies_an_existing_custom_roster_once_and_keeps_deleted_folders_del
     assert_eq!(run(&db, "list_reunions", json!({})), json!([]));
     assert_eq!(run(&db, "archive", json!({}))["stats"]["people"], 16);
 }
+
+#[test]
+fn merging_surname_groups_keeps_both_reunion_folders_connected() {
+    let db = Sqlite::open(":memory:".as_ref()).unwrap();
+    run(&db, "initialize", json!({}));
+    for (id, born) in [("older", 1940), ("younger", 1970)] {
+        run(
+            &db,
+            "save_person",
+            json!({"id":id,"given":id,"surname":"Merger","gender":"other","born":born}),
+        );
+    }
+    let create = |name, groups| {
+        run(
+            &db,
+            "create_reunion",
+            json!({"name":name,"group_ids":groups}),
+        )["id"]
+            .clone()
+    };
+    let old_group = create("One group", vec!["line-younger"]);
+    let both_groups = create("Both groups", vec!["line-older", "line-younger"]);
+    run(
+        &db,
+        "add_relationship",
+        json!({"kind":"parent","a":"older","b":"younger"}),
+    );
+    let list = run(&db, "list_reunions", json!({}));
+    for id in [old_group, both_groups] {
+        let entry = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["id"] == id)
+            .unwrap();
+        assert_eq!(entry["group_ids"], json!(["line-older"]));
+        assert_eq!(entry["member_count"], 2);
+        assert!(command(
+            &db,
+            "update_reunion",
+            &json!({"id":id,"name":"Stale edit","version":1,"group_ids":[]})
+        )
+        .is_err());
+    }
+}

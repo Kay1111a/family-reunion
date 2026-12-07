@@ -150,6 +150,7 @@ export function personForm(
     founder = false,
     reunionId = null,
     relatives = [],
+    editToken = null,
     folderGroups = [],
     context = null
   } = {}
@@ -306,7 +307,10 @@ export function personForm(
         payload.reunion_id = reunionId;
       }
       delete payload.picture;
-      if (p.id) payload.id = p.id;
+      if (p.id) {
+        payload.id = p.id;
+        payload.edit_token = editToken;
+      }
       if (!p.id && group) payload.group_id = group.id;
       if (!p.id && folderGroups.length) payload.group_id = fd.get('assigned_group');
       delete payload.assigned_group;

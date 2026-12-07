@@ -144,6 +144,36 @@ fn scope_import_retries_and_compact_mode() {
     assert!(command(&d, "import_workbook", &bad).is_err());
     assert_eq!(run(&d, "archive", json!({})), n);
 }
+
+#[test]
+fn compact_mode_expands_a_family_with_visible_people() {
+    let d = Sqlite::open(":memory:".as_ref()).unwrap();
+    run(&d, "initialize", json!({}));
+    let empty = run(&d, "create_family", json!({"name":"Empty family"}))["id"].clone();
+    d.sql(
+        "UPDATE family_groups SET created_at='2000-01-01' WHERE id=?",
+        std::slice::from_ref(&empty),
+    )
+    .unwrap();
+    let populated = run(&d, "create_family", json!({"name":"Large family"}))["id"].clone();
+    let people: Vec<_> = (0..301)
+        .map(|i| person(&format!("guest-{i}"), "Guest", "Fixture", 1960))
+        .collect();
+    run(
+        &d,
+        "import_workbook",
+        json!({"group_id":populated,"persons":people}),
+    );
+    for focus in [Value::Null, empty] {
+        let tree = run(
+            &d,
+            "get_whole_tree",
+            json!({"compact":true,"focus_id":focus}),
+        );
+        assert_eq!(tree["focus_id"], populated);
+        assert_eq!(tree["persons"].as_array().unwrap().len(), 301);
+    }
+}
 #[test]
 fn remove_starters_and_suppress_deleted_line() {
     let d = db();

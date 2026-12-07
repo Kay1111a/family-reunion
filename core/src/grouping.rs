@@ -177,13 +177,24 @@ pub fn rebuild(db: &dyn Database) -> Result<()> {
         }
         used.insert(gid);
     }
-    // Keep explicit assignments on a merged lineage when its former group retires.
+    // Keep member and reunion assignments when an automatic group merges into another.
     for old_group in old {
         let gid = string(&old_group, "id");
         if used.contains(&gid) {
             continue;
         }
         db.sql("INSERT OR IGNORE INTO membership_edits SELECT l.group_id,e.person_id,e.role FROM membership_edits e JOIN lineage l ON l.person_id=? WHERE e.group_id=?",&[old_group["root_id"].clone(),json!(gid)])?;
+        db.sql(
+            "UPDATE reunion_folders SET version=version+1 WHERE id IN
+             (SELECT reunion_id FROM reunion_groups WHERE group_id=?)",
+            &[json!(gid)],
+        )?;
+        db.sql(
+            "INSERT OR IGNORE INTO reunion_groups
+             SELECT r.reunion_id,l.group_id FROM reunion_groups r
+             JOIN lineage l ON l.person_id=? WHERE r.group_id=?",
+            &[old_group["root_id"].clone(), json!(gid)],
+        )?;
         db.sql("DELETE FROM family_groups WHERE id=?", &[json!(gid)])?;
     }
     for (i, rank) in ranks.iter().enumerate() {

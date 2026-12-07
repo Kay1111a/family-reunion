@@ -669,6 +669,10 @@ input[type='checkbox'] {
   font-size: 13px;
   margin: 5px 0 12px;
 }
+.stage-loading > canvas,
+.stage-loading .map-dock {
+  visibility: hidden;
+}
 .inspector {
   min-height: 0;
   overflow: auto;

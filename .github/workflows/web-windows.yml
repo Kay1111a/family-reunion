@@ -4,9 +4,10 @@ on:
     branches: [main]
     paths:
       - 'dist/**'
+      - 'core/**'
+      - 'scripts/prepare-browser-checks.py'
       - '.github/workflows/web-windows.yml'
-      - 'tests/web_windows.py'
-      - 'tests/gedcom.mjs'
+      - 'tests/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -46,7 +47,10 @@ jobs:
           python -m pip install playwright==1.56.0
           python -m playwright install chromium --with-deps
           git fetch --depth=1 origin tag v1.5.0
-          python tests/web_windows.py --upgrade-from v1.5.0
+          git fetch --depth=1 origin tag v1.7.0
+          python tests/web_windows.py --upgrade-from v1.5.0 --upgrade-from v1.7.0 --extended
+      - name: Check the Rust archive and desktop service
+        run: cargo test --workspace --locked
       - uses: actions/setup-node@v4
         with:
           node-version: 24

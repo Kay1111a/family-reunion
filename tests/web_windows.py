@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -104,6 +105,12 @@ def upgrade_archive(browser, scratch, ref):
         page = browser.new_page()
         page.goto(url)
         expect(page.locator("#folder-page")).to_be_visible()
+        if not archive_call(page, "archive")["stats"]["people"]:
+            for id, given in [("p05", "Relative"), ("p06", "Partner")]:
+                archive_call(page, "save_person", {
+                    "id": id, "given": given, "surname": "Earlier archive", "gender": "other"
+                })
+            archive_call(page, "add_relationship", {"kind":"spouse", "a":"p05", "b":"p06"})
         saved = archive_call(page, "save_person", {"given":"Earlier", "surname":"Fixture",
             "gender":"other", "links":[{"id":"p05","type":"child"}]})
         shutil.copytree(ROOT / "dist", site, dirs_exist_ok=True, ignore=shutil.ignore_patterns("downloads","qa*"))
@@ -324,11 +331,138 @@ def exercise(page, scratch):
     print("Passed: folder deletion and cancel, archive preservation, spouse order, deceased toggle, relative links, GEDCOM and persistence.", flush=True)
 
 
+def exercise_concurrent_editor(page):
+    page.locator('[data-tab="search"]:visible').first.click()
+    page.locator("#query").fill("Ada Visit")
+    page.locator(".result").filter(has_text="Ada Visit").click()
+    page.locator('[data-action="edit-person"]').click()
+    dialog = page.locator("#modal")
+    dialog.get_by_label("Occupation").fill("Local draft")
+
+    # A second save reaching the same archive while this editor is open.
+    result = archive_call(page, "search", {"q": "Ada Visit"})["persons"][0]
+    record = archive_call(page, "get_person", {"id": result["id"]})["person"]
+    archive_call(page, "update_person", {**record, "place": "Saved elsewhere"})
+    dialog.get_by_role("button", name="Save changes").click()
+    expect(dialog.locator(".error")).to_contain_text("changed after you opened the editor")
+    expect(dialog.get_by_label("Occupation")).to_have_value("Local draft")
+    assert archive_call(page, "get_person", {"id": record["id"]})["person"]["place"] == "Saved elsewhere"
+
+    dialog.get_by_role("button", name="Cancel").click()
+    page.locator('[data-action="edit-person"]').click()
+    expect(dialog.get_by_label("Place")).to_have_value("Saved elsewhere")
+    dialog.get_by_label("Occupation").fill("Updated after reopening")
+    dialog.get_by_role("button", name="Save changes").click()
+    expect(dialog).to_be_hidden()
+    current = archive_call(page, "get_person", {"id": record["id"]})["person"]
+    assert current["place"] == "Saved elsewhere" and current["occupation"] == "Updated after reopening"
+    print("Passed: concurrent saves preserve the newer record and reopen with the latest values.", flush=True)
+
+
+def exercise_search_paging(page):
+    group = archive_call(page, "create_family", {"name": "Paging QA"})
+    people = [
+        {"id": f"paging-{i:03}", "given": f"Guest {i:03}", "surname": "Pagefixture", "gender": "other"}
+        for i in range(160)
+    ]
+    archive_call(page, "import_workbook", {"group_id": group["id"], "persons": people})
+    page.locator('[data-tab="search"]:visible').first.click()
+    page.locator("#query").fill("Pagefixture")
+    expect(page.locator("#results-count")).to_have_text("160 results")
+    rows = page.locator("#results .result")
+    expect(rows).to_have_count(75)
+    more = page.locator('[data-action="more-results"]')
+    more.evaluate("(button) => { button.click(); button.click(); }")
+    expect(rows).to_have_count(150)
+    more.click()
+    expect(rows).to_have_count(160)
+    assert rows.evaluate_all("(nodes) => nodes.map(n => n.dataset.jump)") == [p["id"] for p in people]
+    expect(more).to_have_count(0)
+    print("Passed: rapid pagination returns all 160 unique results in order.", flush=True)
+
+
+def exercise_scope_loading(page):
+    group = archive_call(page, "create_family", {"name": "Waiting for this family"})
+    archive_call(page, "save_person", {
+        "given": "Last", "surname": "Fixture", "gender": "other", "group_id": group["id"]
+    })
+    page.reload()
+    page.locator('[data-tab="search"]:visible').first.click()
+    page.locator("#query").fill("Ada Visit")
+    page.locator(".result").filter(has_text="Ada Visit").click()
+    expect(page.locator(".record-name")).to_have_text("Ada Visit")
+    def delay_family_read(hold_editor=False):
+        page.evaluate("""(holdEditor) => {
+            const send = Worker.prototype.postMessage;
+            const pending = new Set(holdEditor ? ['get_family_tree', 'get_person'] : ['get_family_tree']);
+            window.releaseRead = {};
+            Worker.prototype.postMessage = function (message, ...options) {
+                if (!pending.delete(message.cmd)) return send.call(this, message, ...options);
+                window.releaseRead[message.cmd] = (error) => {
+                    if (error) this.dispatchEvent(new MessageEvent('message', {
+                        data: { id: message.id, error }
+                    }));
+                    else send.call(this, message, ...options);
+                };
+                if (!pending.size) Worker.prototype.postMessage = send;
+            };
+        }""", hold_editor)
+        if hold_editor:
+            page.locator('[data-action="edit-person"]').click()
+            page.wait_for_function("typeof window.releaseRead.get_person === 'function'")
+        page.locator("#groups").get_by_role("button", name="Waiting for this family").click()
+        page.wait_for_function("typeof window.releaseRead.get_family_tree === 'function'")
+    delay_family_read(hold_editor=True)
+    try:
+        expect(page.locator("#title")).to_have_text("Waiting for this family")
+        expect(page.locator("#tree-loading")).to_be_visible()
+        expect(page.locator("#tree")).to_be_hidden()
+        expect(page.locator('[data-action="edit-person"]')).to_have_count(0)
+        expect(page.locator('[data-action="excel"]')).to_be_hidden()
+        page.evaluate("window.releaseRead.get_person()")
+        archive_call(page, "archive")
+        expect(page.locator("#modal")).to_be_hidden()
+    finally:
+        page.evaluate("window.releaseRead.get_family_tree()")
+    expect(page.locator(".record-name")).to_have_text("Last Fixture")
+    expect(page.locator("#tree-loading")).to_be_hidden()
+    delay_family_read()
+    page.evaluate("window.releaseRead.get_family_tree('Temporary read error')")
+    expect(page.locator("#tree-loading")).to_be_hidden()
+    expect(page.locator("#tree-empty")).to_contain_text("Temporary read error")
+    page.set_viewport_size({"width": 390, "height": 760})
+    expect(page.locator("#tree-loading")).to_be_hidden()
+    page.locator("#tree-empty").get_by_role("button", name="Retry").click()
+    expect(page.locator(".record-name")).to_have_text("Last Fixture")
+    print("Passed: delayed family loads hide old records and recover from a read error.", flush=True)
+
+
+def extended_browser_checks(browser, scratch):
+    stage = scratch / "extended-dist"
+    shutil.copytree(ROOT / "dist", stage, ignore=shutil.ignore_patterns("downloads", "qa*"))
+    subprocess.run(
+        [sys.executable, str(ROOT / "scripts/prepare-browser-checks.py"), "--dist", str(stage)],
+        check=True,
+    )
+    with local_site(stage) as url:
+        page = browser.new_page(viewport={"width": 1440, "height": 1000})
+        for route in ("qa.html?quick", "qa-person-crud.html"):
+            page.goto(url + route)
+            page.wait_for_function(
+                "/^(Passed|Failed) ·/.test(document.title)", timeout=45000
+            )
+            results = page.locator("#results").inner_text()
+            assert page.title().startswith("Passed"), results
+            print(route + "\n" + results, flush=True)
+        page.close()
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--windows", action="store_true")
     parser.add_argument("--url")
-    parser.add_argument("--upgrade-from", metavar="GIT_REF")
+    parser.add_argument("--upgrade-from", action="append", default=[], metavar="GIT_REF")
+    parser.add_argument("--extended", action="store_true", help="Run extra browser checks with isolated test archives")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, sync_playwright() as pw:
         scratch = Path(folder)
@@ -336,14 +470,25 @@ if __name__ == "__main__":
             browser, page = native_window(pw, scratch)
             try:
                 exercise(page, scratch)
+                exercise_concurrent_editor(page)
+                exercise_search_paging(page)
             finally:
                 browser.close()
         else:
             browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"))
-            if args.upgrade_from:
-                upgrade_archive(browser, scratch, args.upgrade_from)
+            for index, ref in enumerate(args.upgrade_from):
+                upgrade_scratch = scratch / f"upgrade-{index}"
+                upgrade_scratch.mkdir()
+                upgrade_archive(browser, upgrade_scratch, ref)
             with local_site() as local:
                 page = browser.new_page(viewport={"width":1330,"height":845}, accept_downloads=True)
                 page.goto(args.url or local)
                 exercise(page, scratch)
+                page.set_viewport_size({"width": 1330, "height": 845})
+                exercise_concurrent_editor(page)
+                exercise_search_paging(page)
+                if args.extended:
+                    exercise_scope_loading(page)
+            if args.extended:
+                extended_browser_checks(browser, scratch)
             browser.close()

@@ -1,16 +1,32 @@
 """Stage or remove the local-only browser verification route."""
+import argparse
 from pathlib import Path
+import json
 import shutil
-import sys
 root=Path(__file__).resolve().parents[1]
-dest=root/'dist'
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--dist', type=Path, default=root/'dist')
+parser.add_argument('--clean', action='store_true')
+args = parser.parse_args()
+dest = args.dist
 names=['qa.html','qa-run.js','qa-worker.js','qa-baseline.html','qa-frames.html','qa-frames.js','qa-app.html','qa-app.js','qa-forms.js','qa-api.js','qa-person-crud.html','qa-person-crud.js']
-if '--clean' in sys.argv:
+if args.clean:
     for name in names:(dest/name).unlink(missing_ok=True)
 else:
     for src,target in [('browser-checks.html','qa.html'),('browser-checks.js','qa-run.js')]:
         shutil.copyfile(root/'tests'/src,dest/target)
     worker=(dest/'worker.js').read_text().replace("'family-reunion-v1'","new URL(location.href).searchParams.get('store')").replace("'family-reunion-db'","'kinfolk-qa:'+new URL(location.href).searchParams.get('store')")
+    fixture = (root / 'core/tests/support/legacy-sample.sql').read_text(encoding='utf-8')
+    worker = worker.replace(
+        '      const result = run(cmd, payload);',
+        '      const result = run(cmd, payload);\n'
+        "      if (cmd === 'initialize' && revision === 0) {\n"
+        f'        db.exec({json.dumps(fixture)});\n'
+        "        run('add_relationship', { kind: 'spouse', a: 'p01', b: 'p02' });\n"
+        "        db.exec(\"INSERT INTO reunion_roster VALUES('original','p05'),('original','p08');"
+        " INSERT INTO reunion_groups SELECT 'original', id FROM family_groups;\");\n"
+        "      }",
+    )
     (dest/'qa-worker.js').write_text(worker)
     # Isolate the application exercised in the iframe from the user's real tree.
     api=(dest/'api.js').read_text().replace("new Worker('worker.js')", "new Worker('qa-worker.js?store='+encodeURIComponent(new URL(location.href).searchParams.get('store')))")

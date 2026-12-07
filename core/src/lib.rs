@@ -10,6 +10,7 @@ mod wasm;
 
 use db::{Database, Result};
 use serde_json::{json, Value};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 
 fn string(v: &Value, k: &str) -> String {
@@ -319,11 +320,14 @@ fn whole(db: &dyn Database, p: &Value) -> Result<Value> {
     let loose=first(db,"SELECT COUNT(*) AS n,COUNT(DISTINCT generation) AS g FROM persons WHERE home_group IS NULL",&[])?;
     let has_ungrouped = loose["n"].as_i64().unwrap_or(0) > 0;
     let requested = &p["focus_id"];
-    let focus = if clusters.iter().any(|g| g["id"] == *requested)
+    let can_focus = |g: &Value| !compact || g["primary_count"].as_i64().unwrap_or(0) > 0;
+    let focus = if clusters
+        .iter()
+        .any(|g| can_focus(g) && g["id"] == *requested)
         || (requested == "__ungrouped" && has_ungrouped)
     {
         requested.clone()
-    } else if let Some(group) = clusters.first() {
+    } else if let Some(group) = clusters.iter().find(|g| can_focus(g)) {
         group["id"].clone()
     } else if has_ungrouped {
         json!("__ungrouped")
@@ -355,12 +359,35 @@ fn whole(db: &dyn Database, p: &Value) -> Result<Value> {
         json!({"persons":persons,"relationships":relationships,"clusters":clusters,"bridges":bridges,"compact":compact,"focus_id":focus,"ungrouped":loose,"stats":total}),
     )
 }
+fn person_record(db: &dyn Database, id: &Value) -> Result<Option<Value>> {
+    Ok(db
+        .sql(
+            &format!("SELECT {PERSON_FIELDS} FROM persons p WHERE p.id=?"),
+            std::slice::from_ref(id),
+        )?
+        .into_iter()
+        .next())
+}
+
+fn person_edit_token(db: &dyn Database, person: &Value) -> Result<String> {
+    let mut hash = DefaultHasher::new();
+    for (key, value) in person.as_object().unwrap() {
+        if key != "generation" && key != "home_group" {
+            key.hash(&mut hash);
+            value.hash(&mut hash);
+        }
+    }
+    // Include the relationship rows and exclude changes to other people's profiles.
+    db.sql(
+        "SELECT * FROM relationships WHERE a=?1 OR b=?1 ORDER BY kind,a,b",
+        std::slice::from_ref(&person["id"]),
+    )?
+    .hash(&mut hash);
+    Ok(format!("{:016x}", hash.finish()))
+}
+
 fn member_detail(db: &dyn Database, p: &Value) -> Result<Value> {
-    let person = first(
-        db,
-        &format!("SELECT {PERSON_FIELDS} FROM persons p WHERE p.id=?"),
-        std::slice::from_ref(p),
-    )?;
+    let person = person_record(db, p)?.ok_or("Record could not be found.")?;
     let relatives = db.sql(
         "SELECT p.id,p.given,p.middle,p.nickname,p.sibling_order,p.surname,p.photo,p.gender,p.born,p.died,p.deceased,p.home_group,
          CASE WHEN r.kind='spouse' THEN 'Spouse' WHEN r.kind='sibling' THEN 'Sibling'
@@ -374,7 +401,10 @@ fn member_detail(db: &dyn Database, p: &Value) -> Result<Value> {
     )?;
     let memberships=db.sql("SELECT g.id,g.name,m.role FROM family_members m JOIN family_groups g ON g.id=m.group_id WHERE m.person_id=? ORDER BY g.name",std::slice::from_ref(p))?;
     let reunions=db.sql("SELECT f.name FROM reunion_roster r JOIN reunion_folders f ON f.id=r.reunion_id WHERE r.person_id=? ORDER BY f.name", std::slice::from_ref(p))?;
-    Ok(json!({"person":person,"relatives":relatives,"memberships":memberships,"reunions":reunions}))
+    let edit_token = person_edit_token(db, &person)?;
+    Ok(
+        json!({"person":person,"relatives":relatives,"memberships":memberships,"reunions":reunions,"edit_token":edit_token}),
+    )
 }
 fn import_book(db: &dyn Database, p: &Value) -> Result<Value> {
     let g = &p["group_id"];
@@ -541,17 +571,14 @@ fn execute(db: &dyn Database, cmd: &str, p: &Value) -> Result<Value> {
             Ok(Value::Null)
         }
         "save_person" | "update_person" => {
-            if cmd == "update_person"
-                && db
-                    .sql(
-                        "SELECT id FROM persons WHERE id=?",
-                        std::slice::from_ref(&p["id"]),
-                    )?
-                    .is_empty()
-            {
-                return Err(
-                    "This person has been deleted. Close the editor to refresh the tree.".into(),
-                );
+            if cmd == "update_person" {
+                let current = person_record(db, &p["id"])?
+                    .ok_or("This person has been deleted. Close the editor to refresh the tree.")?;
+                if let Some(token) = p["edit_token"].as_str() {
+                    if token != person_edit_token(db, &current)? {
+                        return Err("This person's details or relationships changed after you opened the editor. Close and reopen it before saving.".into());
+                    }
+                }
             }
             let saved = upsert_person(db, p)?;
             if group.is_string() {

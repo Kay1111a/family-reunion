@@ -62,6 +62,10 @@ async function main() {
     'Whole tree has unique people, four lineages and a marriage bridge'
   );
   const reunion = await core('get_reunion_tree');
+  await core('add_relationship', {
+    kind: 'spouse', a: 'p05', b: 'p06',
+    a_role: 'husband', a_order: 2, b_role: 'wife', b_order: 3
+  });
   const family = await core('get_family_tree', { group_id: 'line-p01' });
   check(
     family.persons.length === 7 && family.persons.filter((p) => p.role === 'in-law').length === 1,
@@ -140,6 +144,14 @@ async function main() {
     png.type === 'image/png' && pngImage.width > tree.scene.w && match.size === 5,
     'PNG preserves the exact filled card, canvas and link colors'
   );
+  tree.load(reunion, {});
+  const pending = captureDownload(() => tree.export('svg', 'Snapshot'));
+  tree.load(data, {});
+  const snapshot = await (await pending).text();
+  check(
+    snapshot.includes('Great-grandchildren') && !snapshot.includes('Rivera family'),
+    'In-flight SVG keeps the original branch when the active tree changes'
+  );
   const file = await captureDownload(() => exportWorkbook(g, family));
   const roundTrip = await readWorkbook(file);
   check(
@@ -150,6 +162,11 @@ async function main() {
   );
   await core('import_workbook', { group_id: g.id, ...roundTrip });
   check((await core('archive')).stats.people === 16, 'Reimport preserves person identity');
+  const pair = roundTrip.relationships.find((r) => r.kind === 'spouse' && r.a === 'p05');
+  check(
+    pair?.a_role === 'husband' && pair.a_order === 2 && pair.b_role === 'wife' && pair.b_order === 3,
+    'Excel preserves both spouse roles and positions'
+  );
   const manual = await core('create_family', { name: 'QA Group' });
   const second = openWorker(key);
   await second.call('initialize');

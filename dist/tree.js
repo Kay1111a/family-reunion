@@ -465,11 +465,14 @@ export class Tree {
     c.strokeRect(x, y, Math.max(1, right - x), Math.max(1, bottom - y));
   }
   async export(format, title) {
-    const sc = this.scene;
+    const sc = this.scene,
+      layers = this.layers,
+      selected = this.selected,
+      { bands, canopies, photos } = this.settings;
     if (!sc) throw Error('Open a tree first.');
     const uris = new Set();
-    if (this.settings.photos) for (const c of sc.cards) if (c.p.photo) uris.add(c.p.photo);
-    if (this.settings.canopies) for (const c of sc.canopies) if (c.crest) uris.add(c.crest);
+    if (photos) for (const c of sc.cards) if (c.p.photo) uris.add(c.p.photo);
+    if (canopies) for (const c of sc.canopies) if (c.crest) uris.add(c.crest);
     const images = new Map(await Promise.all([...uris].map(async (u) => [u, await toData(u)])));
     const [sans, serif] = await Promise.all(
       ['dmsans', 'baskervville'].map((n) => toData('assets/' + n + '.woff2'))
@@ -491,15 +494,15 @@ export class Tree {
         palette.canvas +
         '"/><rect width="100%" height="100%" fill="url(#grain)"/>'
     ];
-    if (this.settings.bands) for (const a of this.layers.bands) pieces.push(svg(a, images));
-    if (this.settings.canopies) for (const a of this.layers.canopies) pieces.push(svg(a, images));
+    if (bands) for (const a of layers.bands) pieces.push(svg(a, images));
+    if (canopies) for (const a of layers.canopies) pieces.push(svg(a, images));
     pieces.push(
       svg(
-        this.layers.edges.map((e) => e.item),
+        layers.edges.map((e) => e.item),
         images
       )
     );
-    for (const a of this.layers.summaries) pieces.push(svg(a, images));
+    for (const a of layers.summaries) pieces.push(svg(a, images));
     for (const c of sc.cards)
       pieces.push(
         '<g transform="translate(' +
@@ -507,7 +510,7 @@ export class Tree {
           ' ' +
           c.y +
           ')">' +
-          svg(cardArt(c, this.selected === c.p.id, this.settings.photos), images) +
+          svg(cardArt(c, selected === c.p.id, photos), images) +
           '</g>'
       );
     pieces.push('</svg>');
