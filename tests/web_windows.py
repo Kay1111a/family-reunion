@@ -80,11 +80,12 @@ def native_window(pw, scratch):
          "Add-Type -AssemblyName System.Drawing; "
          "$icon = [System.Drawing.Icon]::ExtractAssociatedIcon($file.FullName); "
          "$bitmap = $icon.ToBitmap(); "
-         "$x = [int][Math]::Floor($bitmap.Width / 2); "
-         "$y = [int][Math]::Floor(25 * $bitmap.Height / 32); "
+         # Sample the F stem in the packaged crest.
+         "$x = [int][Math]::Floor(17 * $bitmap.Width / 64); "
+         "$y = [int][Math]::Floor(25 * $bitmap.Height / 64); "
          "'{0:X6}' -f ($bitmap.GetPixel($x, $y).ToArgb() -band 0xffffff)"],
         cwd=ROOT, text=True).splitlines()
-    assert file_info == [DESKTOP_VERSION, DESKTOP_VERSION, "DABD76"], file_info
+    assert file_info == [DESKTOP_VERSION, DESKTOP_VERSION, "F7EDD4"], file_info
     env = dict(os.environ, LOCALAPPDATA=str(scratch), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=
                "--remote-debugging-port=" + str(port))
     subprocess.run([str(ROOT / "dist/downloads/Family-Reunion.exe")], env=env, check=True, timeout=30)
