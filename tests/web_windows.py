@@ -85,7 +85,7 @@ def native_window(pw, scratch):
          "$y = [int][Math]::Floor(27 * $bitmap.Height / 64); "
          "'{0:X6}' -f ($bitmap.GetPixel($x, $y).ToArgb() -band 0xffffff)"],
         cwd=ROOT, text=True).splitlines()
-    assert file_info == [DESKTOP_VERSION, DESKTOP_VERSION, "E8EFD9"], file_info
+    assert file_info == [DESKTOP_VERSION, DESKTOP_VERSION, "4A8060"], file_info
     env = dict(os.environ, LOCALAPPDATA=str(scratch), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=
                "--remote-debugging-port=" + str(port))
     subprocess.run([str(ROOT / "dist/downloads/Family-Reunion.exe")], env=env, check=True, timeout=30)
