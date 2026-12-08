@@ -9,6 +9,7 @@ fn launch() -> Result<(), String> {
         dpi::LogicalSize,
         event::{Event, WindowEvent},
         event_loop::{ControlFlow, EventLoop},
+        platform::windows::WindowBuilderExtWindows,
         window::WindowBuilder,
     };
     use wry::{WebContext, WebViewBuilder};
@@ -26,7 +27,8 @@ fn launch() -> Result<(), String> {
         tao::window::Icon::from_rgba(include_bytes!("../assets/icon.rgba").to_vec(), 48, 48).ok();
     let window = WindowBuilder::new()
         .with_title("Family Reunion")
-        .with_window_icon(icon)
+        .with_window_icon(icon.clone())
+        .with_taskbar_icon(icon)
         .with_inner_size(LogicalSize::new(1330., 845.))
         .with_min_inner_size(LogicalSize::new(380., 410.))
         .build(&event_loop)

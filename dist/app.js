@@ -126,7 +126,10 @@ function chrome() {
     !!window.familyReunionAndroid ||
     location.hostname === 'localhost' ||
     location.hostname === '127.0.0.1';
-  $('#brand').innerHTML = brandMark + '<span>Family Reunion</span>';
+  const logo = windowsApp
+    ? '<img class="brandmark" src="assets/reunion-icon.svg" alt="">'
+    : brandMark;
+  $('#brand').innerHTML = logo + '<span>Family Reunion</span>';
   $('.add-main').innerHTML = icon('plus', 17) + '<span>Add person</span>';
   $('.new-family').innerHTML = icon('plus', 15) + 'New family group';
   $('.side-close').innerHTML = icon('x', 15);

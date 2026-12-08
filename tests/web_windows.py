@@ -1,6 +1,8 @@
 """Exercise the shipped website or the packaged WebView2 window on synthetic records."""
 import argparse
 import contextlib
+import ctypes
+from ctypes import wintypes
 import functools
 import io
 import shutil
@@ -71,11 +73,18 @@ def native_window(pw, scratch):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    version_info = subprocess.check_output(
+    file_info = subprocess.check_output(
         ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-         "$v = (Get-Item -LiteralPath 'dist/downloads/Family-Reunion.exe').VersionInfo; "
-         "$v.FileVersion; $v.ProductVersion"], cwd=ROOT, text=True).splitlines()
-    assert version_info == [DESKTOP_VERSION, DESKTOP_VERSION], version_info
+         "$file = Get-Item -LiteralPath 'dist/downloads/Family-Reunion.exe'; "
+         "$file.VersionInfo.FileVersion; $file.VersionInfo.ProductVersion; "
+         "Add-Type -AssemblyName System.Drawing; "
+         "$icon = [System.Drawing.Icon]::ExtractAssociatedIcon($file.FullName); "
+         "$bitmap = $icon.ToBitmap(); "
+         "$x = [int][Math]::Floor($bitmap.Width / 2); "
+         "$y = [int][Math]::Floor(25 * $bitmap.Height / 32); "
+         "'{0:X6}' -f ($bitmap.GetPixel($x, $y).ToArgb() -band 0xffffff)"],
+        cwd=ROOT, text=True).splitlines()
+    assert file_info == [DESKTOP_VERSION, DESKTOP_VERSION, "DABD76"], file_info
     env = dict(os.environ, LOCALAPPDATA=str(scratch), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=
                "--remote-debugging-port=" + str(port))
     subprocess.run([str(ROOT / "dist/downloads/Family-Reunion.exe")], env=env, check=True, timeout=30)
@@ -89,10 +98,32 @@ def native_window(pw, scratch):
             time.sleep(1)
     else:
         raise RuntimeError("The shipped Windows executable did not open its WebView2 window.")
+    verify_native_icons()
     browser = pw.chromium.connect_over_cdp(endpoint)
     ctx = browser.contexts[0]
     page = ctx.pages[0] if ctx.pages else ctx.wait_for_event("page")
     return browser, page
+
+
+def verify_native_icons():
+    user32 = ctypes.WinDLL("user32")
+    find = user32.FindWindowW
+    find.argtypes = (wintypes.LPCWSTR, wintypes.LPCWSTR)
+    find.restype = wintypes.HWND
+    window = find(None, "Family Reunion")
+    assert window, "Family Reunion window was not found"
+
+    get_icon = user32.SendMessageTimeoutW
+    get_icon.argtypes = (
+        wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+        wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t),
+    )
+    get_icon.restype = ctypes.c_ssize_t
+    for kind, surface in [(0, "window"), (1, "taskbar")]:
+        icon = ctypes.c_size_t()
+        # WM_GETICON with SMTO_ABORTIFHUNG
+        sent = get_icon(window, 0x007F, kind, 0, 0x0002, 5000, ctypes.byref(icon))
+        assert sent and icon.value, f"Missing Family Reunion {surface} icon"
 
 
 def archive_call(page, cmd, payload=None):
@@ -370,6 +401,11 @@ def exercise_desktop_layout(page):
     page.set_viewport_size({"width": 1330, "height": 845})
     expect(page.locator("#app-version")).to_have_text("Version " + DESKTOP_VERSION, timeout=20000)
     expect(page.locator("#directory .top-tabs")).to_be_visible()
+    logo = page.locator("#directory .brandmark")
+    expect(logo).to_be_visible()
+    expect(logo).to_have_attribute("src", "assets/reunion-icon.svg")
+    assert logo.evaluate("async (img) => { await img.decode(); return img.naturalWidth > 0; }")
+    expect(page.locator('link[rel="icon"]')).to_have_attribute("href", "assets/reunion-icon.svg")
     expect(page.locator("#main .desktop-toolbar .add-main")).to_have_text("New folder")
     expect(page.locator("#folder-page .folder-card")).to_be_visible()
     expect(page.locator(".topbar")).to_be_hidden()

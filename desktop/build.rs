@@ -23,9 +23,14 @@ fn stage_desktop_shell(target: &Path) -> io::Result<()> {
     for file in ["desktop.css", "desktop-shell.js"] {
         fs::copy(Path::new("ui").join(file), target.join(file))?;
     }
+    fs::copy(
+        "assets/reunion-icon.svg",
+        target.join("assets/reunion-icon.svg"),
+    )?;
     let index = target.join("index.html");
     let html = fs::read_to_string(&index)?;
     let html = html
+        .replace("href=\"assets/leaf.svg\"", "href=\"assets/reunion-icon.svg\"")
         .replace(
             "</head>",
             "  <link rel=\"stylesheet\" href=\"desktop.css\" />\n  </head>",
@@ -39,7 +44,7 @@ fn stage_desktop_shell(target: &Path) -> io::Result<()> {
 
 fn main() {
     println!("cargo:rerun-if-changed=../dist");
-    println!("cargo:rerun-if-changed=assets/icon.rgba");
+    println!("cargo:rerun-if-changed=assets");
     println!("cargo:rerun-if-changed=ui");
     let target = std::path::PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("web");
     if target.exists() {
